@@ -1,0 +1,38 @@
+name: loft_swept_wing
+bounds:
+  x: [-0.5, 2.5]
+  y: [-0.1, 5.5]
+  z: [-0.5, 0.5]
+  resolution: 128
+  batch_size: 1
+params:
+  Ma: 0.5
+  Re: 50000000
+  Cl: 1.0
+  span: 5.0
+  aoa: 10.0
+  tip_twist: -20.0
+  sweep_deg: 15
+  tip_scale: 0.3
+shapes:
+  airfoil:
+    type: neural2d
+    path: .
+    plane: xz
+    Ma: [$Ma]
+    Re: [$Re]
+    Cl: [$Cl]
+  wing:
+    type: loft
+    shape_start: airfoil
+    shape_end: airfoil
+    axis: y
+    min: 0
+    max: $span
+    rotation_start: -$aoa
+    rotation_end: -($aoa + $tip_twist)
+    pos_start: [0, 0]
+    pos_end: [(1 - $tip_scale) / 4 + $span * tan($sweep_deg), 0]
+    scale_start: 1
+    scale_end: $tip_scale
+output: wing

@@ -1,0 +1,68 @@
+name: frame_panel
+# A window frame (box minus box) and a panel. The constraints at the end of the file: the panel's top lies flush with
+# the frame's top, and each of its four sides keeps 0.1 from the frame's inner wall next to it (window/right etc.).
+# A flat-flat Distance holds on either side of the wall, so one wall alone can leave the panel outside the window.
+# Two opposite walls pin it between them: the panel ends up centered. The commented entry is an alternative to the
+# right and left distances: the panel's right side touches the right wall. A solver (outside TorchCAD) moves
+# the panel.
+# A solver (outside TorchCAD) moves the panel.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  frame_x: 0.0
+  frame_y: 0.0
+  frame_z: 0.0
+  frame_rx: 0.0
+  frame_ry: 0.0
+  frame_rz: 0.0
+  panel_x: 0.7
+  panel_y: 0.5
+  panel_z: 0.6
+  panel_rx: 30.0
+  panel_ry: 10.0
+  panel_rz: 0.0
+shapes:
+  outer:
+    type: box
+    size: [1.6, 1.6, 0.2]
+    center: [0, 0, 0]
+  window:
+    type: box
+    size: [1.0, 1.0, 0.4]
+    center: [0, 0, 0]
+  frame_shape:
+    type: difference
+    shapes: [outer, window]
+  panel_box:
+    type: box
+    size: [0.8, 0.8, 0.1]
+    center: [0, 0, 0]
+  turned_frame:
+    type: rotate
+    shape: frame_shape
+    rotation_vector: [$frame_rx, $frame_ry, $frame_rz]
+  frame:
+    type: translate
+    shape: turned_frame
+    offset: [$frame_x, $frame_y, $frame_z]
+  turned_panel:
+    type: rotate
+    shape: panel_box
+    rotation_vector: [$panel_rx, $panel_ry, $panel_rz]
+  panel:
+    type: translate
+    shape: turned_panel
+    offset: [$panel_x, $panel_y, $panel_z]
+output: [frame, panel]
+constraints:
+  panel_flush: {type: align, face_a: outer/top, face_b: panel_box/top}
+  panel_from_right_wall: {type: distance, face_a: window/right, face_b: panel_box/right, distance: 0.1}
+  panel_from_left_wall: {type: distance, face_a: window/left, face_b: panel_box/left, distance: 0.1}
+  panel_from_back_wall: {type: distance, face_a: window/back, face_b: panel_box/back, distance: 0.1}
+  panel_from_front_wall: {type: distance, face_a: window/front, face_b: panel_box/front, distance: 0.1}
+#  panel_on_right_wall: {type: touch, face_a: window/right, face_b: panel_box/right}

@@ -1,0 +1,47 @@
+name: add_port_demo
+# Phase 2 demo: a body with two named ports, then translate + rotate to show the
+# ports travel glued to the shape (they ride UP the transform tree). Ports are
+# pure annotations -- they never affect the SDF; the output box looks identical
+# with or without them.
+#
+# Port world-coords tracked by hand (start in body-local frame):
+#   power_out: origin (1, 0, 0)  dir (1, 0, 0)
+#   power_in : origin (-1, 0, 0) dir (-1, 0, 0)
+# After translate [+3, 0, 0]:
+#   power_out: origin (4, 0, 0)  power_in: origin (2, 0, 0)
+# After rotate +90 deg about z (CCW): (x, y) -> (-y, x):
+#   power_out: origin (0, 4, 0)  dir (0, 1, 0)
+#   power_in : origin (0, 2, 0)  dir (0, -1, 0)
+bounds:
+  x: [-4.0, 4.0]
+  y: [-2.0, 6.0]
+  z: [-2.0, 2.0]
+  resolution: 128
+  batch_size: 1
+shapes:
+  body:
+    type: box
+    size: [2.0, 1.0, 1.0]
+    center: [0.0, 0.0, 0.0]
+  body_out:
+    type: add_port
+    shape: body
+    name: power_out
+    origin: [1.0, 0.0, 0.0]
+    direction: [1.0, 0.0, 0.0]
+  ported:
+    type: add_port
+    shape: body_out
+    name: power_in
+    origin: [-1.0, 0.0, 0.0]
+    direction: [-1.0, 0.0, 0.0]
+  moved:
+    type: translate
+    shape: ported
+    offset: [3.0, 0.0, 0.0]
+  rotated:
+    type: rotate
+    shape: moved
+    axis: z
+    angle: 90
+output: rotated

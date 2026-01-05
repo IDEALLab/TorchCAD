@@ -1,0 +1,26 @@
+name: sub_multi_output
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 32
+  batch_size: 1
+
+params:
+  radius: 0.8
+
+shapes:
+  small_sphere:
+    type: sphere
+    radius: $radius
+    center: [0, 0, 0]
+  big_box:
+    type: box
+    size: [2, 2, 2]
+    center: [0, 0, 0]
+  combined:
+    type: union
+    shapes: [small_sphere, big_box]
+
+output: [small_sphere, big_box, combined]

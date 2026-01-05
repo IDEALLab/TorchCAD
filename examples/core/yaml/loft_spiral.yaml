@@ -1,0 +1,30 @@
+name: loft_spiral
+bounds:
+  x: [-3.0, 5.0]
+  y: [-3.0, 5.0]
+  z: [-0.5, 5.5]
+  resolution: 512
+  batch_size: 1
+shapes:
+  cross_a:
+    type: rectangle_sharp
+    size: [1.2, 0.4]
+    center: [0, 0]
+    plane: xy
+  cross_b:
+    type: rectangle_sharp
+    size: [1.2, 0.4]
+    center: [0, 0]
+    plane: xy
+  spiral:
+    type: loft
+    shape_start: cross_a
+    shape_end: cross_b
+    axis: z
+    min: 0
+    max: 5
+    pos_start: [0, 0]
+    pos_end: [3, 3]
+    rotation_start: 0
+    rotation_end: 270
+output: spiral

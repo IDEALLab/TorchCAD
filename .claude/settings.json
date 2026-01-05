@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "file=$(jq -r '.tool_input.file_path // empty') && [ -n \"$file\" ] && [[ \"$file\" == *.py ]] && ruff check --fix \"$file\" && ruff format \"$file\" || true"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*commit*)",
+            "statusMessage": "Running mypy...",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && .venv/bin/mypy torchcad/ 2>&1 || true"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "statusMessage": "Checking the CUDA parity stamp...",
+            "command": "\"$(git rev-parse --show-toplevel)\"/scripts/hooks/claude_pre_push.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+name: assembly_with_ops
+
+import:
+  sph: sub_sphere.yaml
+  box: sub_box.yaml
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 32
+  batch_size: 1
+
+shapes:
+  moved_sphere:
+    type: translate
+    shape: sph.ball
+    offset: [2, 0, 0]
+  combo:
+    type: union
+    shapes: [moved_sphere, box.cube]
+
+output:
+  result: combo

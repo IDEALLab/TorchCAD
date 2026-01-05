@@ -1,0 +1,23 @@
+name: sub_sphere_bindings
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 64
+  batch_size: 1
+
+bindings:
+  sphere_ctrl:
+    shape: [B, 2]
+    map:
+      0: {radius: 1.0}
+      1: {cx: 0.0}
+
+shapes:
+  ball:
+    type: sphere
+    radius: $radius
+    center: [$cx, 0, 0]
+
+output: ball

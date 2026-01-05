@@ -1,0 +1,43 @@
+name: "bezier_surface_free_form"
+# Free-form bicubic Bezier patch in control-net mode (TorchCAD bezier_surface).
+# u runs along x, v along y. Heights z_ij and the outer x / y lines are params,
+# so the tape gets d field / d control net entries.
+bounds:
+  x: [-2.5, 2.5]
+  y: [-2.5, 2.5]
+  z: [-2.0, 2.0]
+  resolution: 128
+  batch_size: 1
+
+params:
+  x_lo: -1.5
+  x_hi: 1.5
+  y_lo: -1.5
+  y_hi: 1.5
+  z00: 0.0
+  z01: 0.3
+  z02: 0.3
+  z03: 0.0
+  z10: 0.4
+  z11: 0.9
+  z12: -0.2
+  z13: 0.1
+  z20: 0.2
+  z21: -0.5
+  z22: 0.8
+  z23: 0.3
+  z30: 0.0
+  z31: 0.2
+  z32: 0.1
+  z33: -0.2
+
+shapes:
+  patch:
+    type: bezier_surface
+    control_net:
+      - [[$x_lo, $y_lo, $z00], [$x_lo, -0.5, $z01], [$x_lo, 0.5, $z02], [$x_lo, $y_hi, $z03]]
+      - [[-0.5, $y_lo, $z10], [-0.5, -0.5, $z11], [-0.5, 0.5, $z12], [-0.5, $y_hi, $z13]]
+      - [[0.5, $y_lo, $z20], [0.5, -0.5, $z21], [0.5, 0.5, $z22], [0.5, $y_hi, $z23]]
+      - [[$x_hi, $y_lo, $z30], [$x_hi, -0.5, $z31], [$x_hi, 0.5, $z32], [$x_hi, $y_hi, $z33]]
+
+output: patch

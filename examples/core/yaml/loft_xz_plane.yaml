@@ -1,0 +1,27 @@
+name: loft_xz_plane
+bounds:
+  x: [-2.0, 2.0]
+  y: [-0.5, 4.5]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+shapes:
+  circle_xz:
+    type: circle
+    radius: 1.0
+    center: [0, 0]
+    plane: xz
+  rect_xz:
+    type: rectangle_sharp
+    size: [2.0, 2.0]
+    center: [0, 0]
+    plane: xz
+  horizontal_loft:
+    type: loft
+    shape_start: circle_xz
+    shape_end: rect_xz
+    axis: y
+    min: 0
+    max: 4
+    rotation_end: 45
+output: horizontal_loft

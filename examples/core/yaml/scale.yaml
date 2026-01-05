@@ -1,0 +1,19 @@
+name: scale_nonuniform
+bounds:
+  x: [-3.0, 3.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  stretch: 2.0
+shapes:
+  base_sphere:
+    type: sphere
+    radius: 1.0
+    center: [0, 0, 0]
+  ellipsoid:
+    type: scale
+    shape: base_sphere
+    factor: [$stretch, 1, 1]
+output: ellipsoid

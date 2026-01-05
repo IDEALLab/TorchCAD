@@ -1,0 +1,16 @@
+name: structural_properties_demo
+
+bounds:
+  x: [-2.0, 2.0]
+  y: [-3.0, 3.0]
+  z: [-1.0, 1.0]
+  resolution: 64
+  batch_size: 1
+
+shapes:
+  beam:
+    type: box
+    size: [2, 4, 1]
+    center: [0, 0, 0]
+
+output: beam

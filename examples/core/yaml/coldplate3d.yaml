@@ -1,0 +1,64 @@
+name: coldplate3d
+# Die-cast Al cold plate, mm, 3D. Same channel layout as coldplate.yaml, but the channels
+# are closed tubes at mid-height (z = 0) inside a 10 mm box. Chips sit on the top face (z = 5).
+# Outputs: plate (insulated box) and channels (coolant, Dirichlet walls).
+bounds:
+  x: [-10, 160]
+  y: [-10, 110]
+  z: [-10, 10]
+  resolution: 256
+  batch_size: 1
+params:
+  branch_width: 5.0
+  manifold_width: 8.0
+  pocket_size: 20.0
+  offset_1: 0.0
+  offset_2: 0.0
+  offset_3: 0.0
+shapes:
+  plate:
+    type: box
+    min: [0, 0, -5]
+    max: [150, 100, 5]
+
+  inlet_port:
+    type: cable_path
+    radius: $manifold_width / 2
+    points: [[-5, 85, 0], [18, 85, 0]]
+  inlet_manifold:
+    type: cable_path
+    radius: $manifold_width / 2
+    points: [[18, 85, 0], [18, 28, 0]]
+  outlet_manifold:
+    type: cable_path
+    radius: $manifold_width / 2
+    points: [[132, 72, 0], [132, 15, 0]]
+  outlet_port:
+    type: cable_path
+    radius: $manifold_width / 2
+    points: [[132, 15, 0], [155, 15, 0]]
+
+  branch_1:
+    type: cable_path
+    radius: $branch_width / 2
+    points: [[18, 30, 0], [75, 30 + $offset_1, 0], [132, 30, 0]]
+  branch_2:
+    type: cable_path
+    radius: $branch_width / 2
+    points: [[18, 50, 0], [75, 50 + $offset_2, 0], [132, 50, 0]]
+  branch_3:
+    type: cable_path
+    radius: $branch_width / 2
+    points: [[18, 70, 0], [75, 70 + $offset_3, 0], [132, 70, 0]]
+
+  soc_pocket:
+    type: box
+    size: [$pocket_size, $pocket_size, 5]
+    center: [75, 50, 0]
+
+  channels:
+    type: blend_union
+    kind: exp
+    k: 1.0
+    shapes: [inlet_port, inlet_manifold, outlet_manifold, outlet_port, branch_1, branch_2, branch_3, soc_pocket]
+output: [plate, channels]

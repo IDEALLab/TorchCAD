@@ -1,0 +1,88 @@
+name: riser
+# Lidar riser on the base frame: a molded SMC spider instead of the round tier of US11603048 Fig. 3B.
+# Units: m. Local frame: origin = riser bottom centre (foot undersides), z up.
+#   legs : 4 curved strips on a cone (foot radius -> seat radius), each with a radial web under it
+#   feet : pads at the leg ends, bolted to the frame top
+#   seat : flat plate under the puck. Its overhang beyond the puck is the 2FG7 grasp edge.
+#   puck : lidar, Fig. 3B proportions (~0.26 m across, 0.15 m high), slight draft, rounded top edge
+# Top view follows Fig. 6A: legs along the frame arms around the ring, 2 to the front corners (+-leg_front deg)
+# and 2 to the rear along the kidney pockets (+-leg_rear deg). The grippers come in at 0 and 180 deg:
+# wide gap between the front legs, narrow gap between the rear legs.
+
+bounds:
+  x: [-0.32, 0.32]
+  y: [-0.32, 0.32]
+  z: [-0.01, 0.33]
+  resolution: 256
+  batch_size: 1
+
+params:
+  height: 0.14        # seat top
+  foot_r: 0.27        # leg foot radius (on the frame)
+  seat_r: 0.15        # seat plate radius
+  seat_t: 0.01
+  leg_w: 0.08         # leg width (top view)
+  leg_t: 0.012        # leg strip thickness
+  web_t: 0.008        # web under each leg
+  web_r0: 0.06        # web starts at this radius
+  leg_front: 46.0     # deg, front legs at +-leg_front (Fig. 6A front arms)
+  leg_rear: 158.0     # deg, rear legs at +-leg_rear (Fig. 6A rear arms)
+  pad_r: 0.045
+  pad_t: 0.01
+  puck_r: 0.13
+  puck_top: 0.92      # puck top radius / bottom radius
+  puck_h: 0.165       # top at z = 0.42 above the roof, max height line 706 in Fig. 7
+
+shapes:
+  # ---------------- cone that carries the legs: foot_r at z = 0, seat_r at the seat underside ----------------
+  cone_2d: {type: circle, radius: $foot_r, center: [0, 0], plane: xy}
+  cone: {type: loft, shape_start: cone_2d, shape_end: cone_2d, axis: z, min: 0.0, max: "$height - $seat_t", scale_start: 1.0, scale_end: "$seat_r / $foot_r"}
+  cone_skin: {type: shell, shape: cone, thickness: $leg_t, mode: inward}
+  cone_cap_2d: {type: circle, radius: 0.5, center: [0, 0], plane: xy}
+  cone_cap: {type: extrude, shape: cone_cap_2d, axis: z, min: "$height - $seat_t - $leg_t - 0.001", max: 1.0}
+  cone_floor: {type: extrude, shape: cone_cap_2d, axis: z, min: -1.0, max: "$leg_t + 0.001"}
+  cone_side: {type: difference, shapes: [cone_skin, cone_cap, cone_floor]}
+
+  # ---------------- top-view star: 4 leg strips + 4 web planes ----------------
+  arm_2d: {type: rectangle, min: [0.0, "-$leg_w / 2"], max: [0.35, "$leg_w / 2"], plane: xy}
+  web_2d: {type: rectangle, min: [$web_r0, "-$web_t / 2"], max: [0.35, "$web_t / 2"], plane: xy}
+  arm_fl: {type: rotate, shape: arm_2d, axis: z, angle: $leg_front}
+  arm_fr: {type: rotate, shape: arm_2d, axis: z, angle: "-$leg_front"}
+  arm_rl: {type: rotate, shape: arm_2d, axis: z, angle: $leg_rear}
+  arm_rr: {type: rotate, shape: arm_2d, axis: z, angle: "-$leg_rear"}
+  web_fl: {type: rotate, shape: web_2d, axis: z, angle: $leg_front}
+  web_fr: {type: rotate, shape: web_2d, axis: z, angle: "-$leg_front"}
+  web_rl: {type: rotate, shape: web_2d, axis: z, angle: $leg_rear}
+  web_rr: {type: rotate, shape: web_2d, axis: z, angle: "-$leg_rear"}
+  star_2d: {type: union, shapes: [arm_fl, arm_fr, arm_rl, arm_rr]}
+  webs_2d: {type: union, shapes: [web_fl, web_fr, web_rl, web_rr]}
+  star: {type: extrude, shape: star_2d, axis: z, min: -0.01, max: 0.5}
+  webs_prism: {type: extrude, shape: webs_2d, axis: z, min: 0.0, max: "$height - $seat_t"}
+
+  legs: {type: intersection, shapes: [cone_side, star]}
+  webs: {type: intersection, shapes: [webs_prism, cone]}
+
+  # ---------------- feet pads at the leg ends ----------------
+  pad_2d: {type: circle, radius: $pad_r, center: ["$foot_r - $pad_r + 0.01", 0], plane: xy}
+  pad_fl: {type: rotate, shape: pad_2d, axis: z, angle: $leg_front}
+  pad_fr: {type: rotate, shape: pad_2d, axis: z, angle: "-$leg_front"}
+  pad_rl: {type: rotate, shape: pad_2d, axis: z, angle: $leg_rear}
+  pad_rr: {type: rotate, shape: pad_2d, axis: z, angle: "-$leg_rear"}
+  pads_2d: {type: union, shapes: [pad_fl, pad_fr, pad_rl, pad_rr]}
+  pads: {type: extrude, shape: pads_2d, axis: z, min: 0.0, max: $pad_t}
+
+  # ---------------- seat plate ----------------
+  seat_2d: {type: circle, radius: $seat_r, center: [0, 0], plane: xy}
+  seat: {type: extrude, shape: seat_2d, axis: z, min: "$height - $seat_t", max: $height}
+
+  riser: {type: union, shapes: [legs, webs, pads, seat], color: lightgray}
+
+  # ---------------- lidar puck ----------------
+  puck_2d: {type: circle, radius: $puck_r, center: [0, 0], plane: xy}
+  puck_body: {type: loft, shape_start: puck_2d, shape_end: puck_2d, axis: z, min: $height, max: "$height + $puck_h", scale_start: 1.0, scale_end: $puck_top}
+  puck_cap: {type: sphere, radius: "$puck_r * 1.6", center: [0, 0, "$height + $puck_h - $puck_r * 1.6 + 0.0001"]}
+  lidar: {type: smooth_intersection, shapes: [puck_body, puck_cap], k: 150.0, color: dimgray}
+
+output:
+  riser: riser
+  lidar: lidar

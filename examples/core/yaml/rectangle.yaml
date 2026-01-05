@@ -1,0 +1,19 @@
+name: simple_rectangle
+bounds:
+  x: [-2.0, 2.0]
+  y: [-0.1, 0.1]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  width: 2.0
+  height: 3.0
+  center_x: 0.0
+  center_y: 0.0
+shapes:
+  rect_centered:
+    type: rectangle
+    size: [$width, $height]
+    center: [$center_x, $center_y]
+    plane: xz
+output: rect_centered

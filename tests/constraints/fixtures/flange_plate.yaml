@@ -1,0 +1,185 @@
+name: flange_plate
+# A flanged pipe (moves, scaled 0.9) on a plate (fixed). Polar bolt patterns by rotated copies, corner notches by
+# mirrors of mirrors, multi-child differences.
+# The constraints at the end of the file: the flange's start cap rests on the plate top, the pipe bore turns coaxial
+# with the plate's hole, and one flange bolt hole turns coaxial with one plate bolt hole (this fixes the turn).
+# A solver (outside TorchCAD) moves the flange.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: -0.5
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  flange_x: 0.3
+  flange_y: 0.4
+  flange_z: 0.3
+  flange_rx: 20.0
+  flange_ry: -15.0
+  flange_rz: 25.0
+shapes:
+  # ---- flange: pipe + flange disk, minus bore and 4 bolt holes, scaled ----
+  pipe_disk:
+    type: circle
+    radius: 0.25
+    center: [0, 0]
+    plane: xy
+  pipe:
+    type: extrude
+    shape: pipe_disk
+    axis: z
+    min: 0.0
+    max: 0.9
+  flange_disk:
+    type: circle
+    radius: 0.6
+    center: [0, 0]
+    plane: xy
+  flange_ring:
+    type: extrude
+    shape: flange_disk
+    axis: z
+    min: 0.0
+    max: 0.12
+  bore_disk:
+    type: circle
+    radius: 0.18
+    center: [0, 0]
+    plane: xy
+  bore:
+    type: extrude
+    shape: bore_disk
+    axis: z
+    min: -0.1
+    max: 1.0
+  bolt_disk:
+    type: circle
+    radius: 0.06
+    center: [0.45, 0]
+    plane: xy
+  bolt_0:
+    type: extrude
+    shape: bolt_disk
+    axis: z
+    min: -0.1
+    max: 0.3
+  bolt_90:
+    type: rotate
+    shape: bolt_0
+    rotation_vector: [0, 0, 90]
+  bolt_180:
+    type: rotate
+    shape: bolt_0
+    rotation_vector: [0, 0, 180]
+  bolt_270:
+    type: rotate
+    shape: bolt_0
+    rotation_vector: [0, 0, 270]
+  bolts:
+    type: union
+    shapes: [bolt_0, bolt_90, bolt_180, bolt_270]
+  pipe_solid:
+    type: union
+    shapes: [pipe, flange_ring]
+  pipe_shape:
+    type: difference
+    shapes: [pipe_solid, bore, bolts]
+  pipe_scaled:
+    type: scale
+    shape: pipe_shape
+    factor: 0.9
+  # ---- plate: minus a center hole, 4 bolt holes (same pattern, radius 0.405 = 0.9 * 0.45), 4 corner notches ----
+  plate_box:
+    type: box
+    size: [1.8, 1.8, 0.15]
+    center: [0, 0, 0]
+  hole_disk:
+    type: circle
+    radius: 0.2
+    center: [0, 0]
+    plane: xy
+  hole:
+    type: extrude
+    shape: hole_disk
+    axis: z
+    min: -0.5
+    max: 0.5
+  plate_bolt_disk:
+    type: circle
+    radius: 0.054
+    center: [0.405, 0]
+    plane: xy
+  plate_bolt_0:
+    type: extrude
+    shape: plate_bolt_disk
+    axis: z
+    min: -0.5
+    max: 0.5
+  plate_bolt_90:
+    type: rotate
+    shape: plate_bolt_0
+    rotation_vector: [0, 0, 90]
+  plate_bolt_180:
+    type: rotate
+    shape: plate_bolt_0
+    rotation_vector: [0, 0, 180]
+  plate_bolt_270:
+    type: rotate
+    shape: plate_bolt_0
+    rotation_vector: [0, 0, 270]
+  plate_bolts:
+    type: union
+    shapes: [plate_bolt_0, plate_bolt_90, plate_bolt_180, plate_bolt_270]
+  notch:
+    type: box
+    size: [0.3, 0.3, 0.5]
+    center: [0.9, 0.9, 0]
+  notch_x:
+    type: mirror
+    shape: notch
+    plane: yz
+    offset: 0.0
+  notch_y:
+    type: mirror
+    shape: notch
+    plane: xz
+    offset: 0.0
+  notch_xy:
+    type: mirror
+    shape: notch_x
+    plane: xz
+    offset: 0.0
+  notches:
+    type: union
+    shapes: [notch, notch_x, notch_y, notch_xy]
+  plate_shape:
+    type: difference
+    shapes: [plate_box, hole, plate_bolts, notches]
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_flange:
+    type: rotate
+    shape: pipe_scaled
+    rotation_vector: [$flange_rx, $flange_ry, $flange_rz]
+  flange:
+    type: translate
+    shape: turned_flange
+    offset: [$flange_x, $flange_y, $flange_z]
+output: [plate, flange]
+constraints:
+  flange_on_plate: {type: touch, face_a: plate_box/top, face_b: flange_ring/start}
+  bore_on_hole: {type: coaxial, face_a: hole/hole_disk, face_b: bore/bore_disk}
+  bolts_lined_up: {type: coaxial, face_a: plate_bolts/plate_bolt_0/plate_bolt_disk, face_b: bolts/bolt_0/bolt_disk}

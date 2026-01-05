@@ -1,0 +1,19 @@
+name: rotated_box
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  angle: 45
+shapes:
+  base_box:
+    type: box
+    size: [2, 1, 1]
+  rotated:
+    type: rotate
+    shape: base_box
+    axis: z
+    angle: $angle
+output: rotated

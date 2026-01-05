@@ -1,0 +1,163 @@
+name: bwb_cst
+# Blended-wing-body re-fit of bwb_analytical.yaml, with the body rebuilt from the
+# trapezoidal_cst_wing primitive instead of stitched bezier_surface patches.
+# Cheaper analytic SDF + a clean section description the VLM / lifting-line
+# solvers can consume directly.
+#
+# Axes follow the CST wing convention: x = chord (LE forward at +x, TE aft),
+# y = span (centerline at y=0), z = thickness. Three spanwise sections re-fit
+# the original slab_0/1/2 breaks (chord + quarter-chord sweep read off the
+# bezier control nets); built as a right half, then mirrored across xz for the
+# full span. The shell + rounded access-panel carve below is taken verbatim
+# from bwb_analytical.yaml so the lid mechanism is unchanged.
+bounds:
+  x: [-1.2, 0.2]
+  y: [-0.95, 0.95]
+  z: [-0.35, 0.35]
+  resolution: 256
+  batch_size: 1
+shapes:
+  # --- Section airfoils (symmetric CST, thickness tapering root -> tip) ---
+  af_root:
+    type: cst_airfoil_2d
+    upper_weights: [0.16, 0.23, 0.23, 0.21, 0.19, 0.16, 0.13, 0.11]
+    lower_weights: [-0.16, -0.23, -0.23, -0.21, -0.19, -0.16, -0.13, -0.11]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  af_mid:
+    type: cst_airfoil_2d
+    upper_weights: [0.14, 0.20, 0.20, 0.18, 0.16, 0.14, 0.12, 0.10]
+    lower_weights: [-0.14, -0.20, -0.20, -0.18, -0.16, -0.14, -0.12, -0.10]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  af_tip:
+    type: cst_airfoil_2d
+    upper_weights: [0.11, 0.15, 0.15, 0.13, 0.12, 0.10, 0.09, 0.08]
+    lower_weights: [-0.11, -0.15, -0.15, -0.13, -0.12, -0.10, -0.09, -0.08]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+
+  # --- Sections re-fitting the slab_0/1/2 planform ---
+  # The center section straddles y=0 in `symmetric` mode, so its interior is a
+  # true distance field across the centerline (where the shell + access panel
+  # operate). Mirroring two rooted wings at y=0 instead would leave coincident
+  # root end-faces that union() reads as surface and the shell cannot carve
+  # through. Outboard sections taper to the tips and are mirrored across xz;
+  # their inboard junctions sit at |y|>=0.15, clear of the panel.
+  center_local:
+    type: trapezoidal_cst_wing
+    root_airfoil: af_root      # on the symmetry plane y=0
+    tip_airfoil: af_mid        # at |y|=0.15
+    root_chord: 1.0
+    tip_chord: 0.72
+    span: 0.15
+    sweep_c4_deg: 51.7
+    dihedral_deg: 0.0
+    twist_root_deg: 0.0
+    twist_tip_deg: 0.0
+    symmetric: true            # spans y in [-0.15, +0.15], no end-face at y=0
+    root: [-0.25, 0.0, 0.0]    # world-absolute placement (chord stagger), keeps
+                               # the section sampler intact for the aero solvers
+
+  # Outboard sections: placed via `root` (chord stagger + spanwise station), then
+  # mirrored across xz for the left half. The `*_local` (right) shapes keep their
+  # samplers; the mirror drops it (fine -- the solver re-mirrors via symmetric=True).
+  sec1_local:
+    type: trapezoidal_cst_wing
+    root_airfoil: af_mid
+    tip_airfoil: af_mid
+    root_chord: 0.72
+    tip_chord: 0.28
+    span: 0.10
+    sweep_c4_deg: 5.1
+    dihedral_deg: 0.0
+    twist_root_deg: 0.0
+    twist_tip_deg: 0.0
+    root: [-0.44, 0.15, 0.0]
+  sec1_l:
+    type: mirror
+    shape: sec1_local
+    plane: xz
+    offset: 0
+
+  sec2_local:
+    type: trapezoidal_cst_wing
+    root_airfoil: af_mid
+    tip_airfoil: af_tip
+    root_chord: 0.28
+    tip_chord: 0.09
+    span: 0.50
+    sweep_c4_deg: 36.7
+    dihedral_deg: 0.0
+    twist_root_deg: 0.0
+    twist_tip_deg: 0.0
+    root: [-0.449, 0.25, 0.0]
+  sec2_l:
+    type: mirror
+    shape: sec2_local
+    plane: xz
+    offset: 0
+
+  bwb:
+    type: union
+    shapes: [center_local, sec1_local, sec2_local, sec1_l, sec2_l]
+
+  # --- Shell + access-panel carve (verbatim from bwb_analytical.yaml) ---
+  skin_full:
+    type: shell
+    shape: bwb
+    thickness: 0.020
+    mode: Inward
+  # Access-panel slot on top of center body, centered y=0, x=-0.55.
+  # Rounded rectangle plan view (r=0.06), extruded through the top wall only.
+  # Inner footprint 0.30 x 0.20; outer 0.310 x 0.210 (5mm gap on each side).
+  panel_in_rect_h: {type: rectangle, size: [0.30, 0.08], center: [-0.55, 0], plane: xy}
+  panel_in_rect_v: {type: rectangle, size: [0.18, 0.20], center: [-0.55, 0], plane: xy}
+  panel_in_c_pp:   {type: circle, radius: 0.06, center: [-0.46, 0.04], plane: xy}
+  panel_in_c_pn:   {type: circle, radius: 0.06, center: [-0.46, -0.04], plane: xy}
+  panel_in_c_np:   {type: circle, radius: 0.06, center: [-0.64, 0.04], plane: xy}
+  panel_in_c_nn:   {type: circle, radius: 0.06, center: [-0.64, -0.04], plane: xy}
+  panel_in_2d:
+    type: union
+    shapes: [panel_in_rect_h, panel_in_rect_v, panel_in_c_pp, panel_in_c_pn, panel_in_c_np, panel_in_c_nn]
+  panel_inner:
+    type: extrude
+    shape: panel_in_2d
+    axis: z
+    min: 0.02
+    max: 0.50
+  panel_out_rect_h: {type: rectangle, size: [0.31, 0.08], center: [-0.55, 0], plane: xy}
+  panel_out_rect_v: {type: rectangle, size: [0.18, 0.21], center: [-0.55, 0], plane: xy}
+  panel_out_c_pp:   {type: circle, radius: 0.065, center: [-0.46, 0.04], plane: xy}
+  panel_out_c_pn:   {type: circle, radius: 0.065, center: [-0.46, -0.04], plane: xy}
+  panel_out_c_np:   {type: circle, radius: 0.065, center: [-0.64, 0.04], plane: xy}
+  panel_out_c_nn:   {type: circle, radius: 0.065, center: [-0.64, -0.04], plane: xy}
+  panel_out_2d:
+    type: union
+    shapes: [panel_out_rect_h, panel_out_rect_v, panel_out_c_pp, panel_out_c_pn, panel_out_c_np, panel_out_c_nn]
+  panel_outer:
+    type: extrude
+    shape: panel_out_2d
+    axis: z
+    min: 0.02
+    max: 0.50
+  panel_ring:
+    type: difference
+    shapes: [panel_outer, panel_inner]
+  chassis:
+    type: difference
+    shapes: [skin_full, panel_ring]
+  lid:
+    type: intersection
+    shapes: [skin_full, panel_inner]
+# chassis/lid are the watertight solids for meshing; the three `*_local` sections
+# are exported individually so solve_assembly_vlm / _lifting_line can collect them
+# with their samplers (center is symmetric -> full span; sec1/sec2 are one-sided
+# -> the solver mirrors them via per-surface symmetric=[False, True, True]).
+output: [chassis, lid, center_local, sec1_local, sec2_local]

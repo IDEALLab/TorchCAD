@@ -1,0 +1,32 @@
+name: cable_path_arc
+# Standalone cable_path: a constant-radius cable routed as a cubic Hermite
+# spline through explicit knots. The knots lie on a quarter circle of radius 5
+# (centre at the origin, in the xy-plane) and the endpoint tangents are set
+# tangent to that circle, so the spline closely approximates the arc.
+#
+# Expected min_bend_radius ~= 4.86 (analytic arc radius R = 5; the small
+# undershoot is the cubic-Hermite + Catmull-Rom discretisation of the circle).
+bounds:
+  x: [-1.0, 6.0]
+  y: [-1.0, 6.0]
+  z: [-1.0, 1.0]
+  resolution: 256
+  batch_size: 1
+shapes:
+  wire:
+    type: cable_path
+    radius: 0.5
+    segments: 64
+    start_tangent: [0.0, 0.9817, 0.0]
+    end_tangent: [-0.9817, 0.0, 0.0]
+    points:
+      - [5.0, 0.0, 0.0]
+      - [4.9039, 0.9755, 0.0]
+      - [4.6194, 1.9134, 0.0]
+      - [4.1573, 2.7779, 0.0]
+      - [3.5355, 3.5355, 0.0]
+      - [2.7779, 4.1573, 0.0]
+      - [1.9134, 4.6194, 0.0]
+      - [0.9755, 4.9039, 0.0]
+      - [0.0, 5.0, 0.0]
+output: wire

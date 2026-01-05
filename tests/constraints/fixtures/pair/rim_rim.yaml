@@ -1,0 +1,62 @@
+name: rim_rim
+# Two short tubes (revolves about z), the moving one tilted above the other and sliding along x: rim against rim. Faces: both outer walls.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  lower_x: 0.0
+  lower_y: 0.0
+  lower_z: 0.0
+  lower_rx: 0.0
+  lower_ry: 0.0
+  lower_rz: 0.0
+  upper_x: -0.25
+  upper_y: 0.0
+  upper_z: 0.38
+  upper_rx: 20.0
+  upper_ry: 0.0
+  upper_rz: 0.0
+shapes:
+  lower_profile:
+    type: rectangle
+    size: [0.08, 0.2]
+    center: [0.3, 0.0]
+    plane: xz
+  lower_shape:
+    type: revolve
+    shape: lower_profile
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  upper_profile:
+    type: rectangle
+    size: [0.08, 0.2]
+    center: [0.3, 0.0]
+    plane: xz
+  upper_shape:
+    type: revolve
+    shape: upper_profile
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  turned_lower:
+    type: rotate
+    shape: lower_shape
+    rotation_vector: [$lower_rx, $lower_ry, $lower_rz]
+  lower:
+    type: translate
+    shape: turned_lower
+    offset: [$lower_x, $lower_y, $lower_z]
+  turned_upper:
+    type: rotate
+    shape: upper_shape
+    rotation_vector: [$upper_rx, $upper_ry, $upper_rz]
+  upper:
+    type: translate
+    shape: turned_upper
+    offset: [$upper_x, $upper_y, $upper_z]
+output: [lower, upper]

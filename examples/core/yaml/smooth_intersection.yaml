@@ -1,0 +1,25 @@
+name: smooth_intersection_example
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  sphere_radius: 1.5
+  box_size: 2.0
+  k: 100.0
+shapes:
+  my_sphere:
+    type: sphere
+    radius: $sphere_radius
+    center: [0, 0, 0]
+  my_box:
+    type: box
+    size: [$box_size, $box_size, $box_size]
+    center: [0, 0, 0]
+  rounded_cube:
+    type: smooth_intersection
+    shapes: [my_sphere, my_box]
+    k: $k
+output: rounded_cube

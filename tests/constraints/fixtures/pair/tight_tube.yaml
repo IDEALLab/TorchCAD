@@ -1,0 +1,37 @@
+name: tight_tube
+# A rod of radius 0.29 inside a tube of inner radius 0.30, off center: a concave fit. Faces: tube inner wall, rod side.
+# Face a: a/a_shape/swept/profile/left. Face b: b/turned_b/b_shape/b_disk. Brute-force spacing for tests: 0.005.
+# Pose of body b = params b_x, b_y, b_z (offset) and b_rx, b_ry, b_rz (rotation vector, degrees).
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 64
+  batch_size: 1
+params: {b_x: 0.005, b_y: 0.0, b_z: 0.0, b_rx: 0.0, b_ry: 0.0, b_rz: 0.0}
+shapes:
+  profile:
+    type: rectangle
+    size: [0.08, 1.0]
+    center: [0.34, 0.0]
+    plane: xy
+  a_shape: {type: revolve, shape: profile, axis: y, start_angle: 0.0, end_angle: 360.0}
+  a:
+    type: translate
+    shape: a_shape
+    offset: [0, 0, 0]
+  b_disk:
+    type: circle
+    radius: 0.29
+    center: [0, 0]
+    plane: xz
+  b_shape: {type: extrude, shape: b_disk, axis: y, min: -0.4, max: 0.4}
+  turned_b:
+    type: rotate
+    shape: b_shape
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+output: [a, b]

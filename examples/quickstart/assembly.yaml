@@ -1,0 +1,16 @@
+# assembly.yaml
+import: {bracket: bracket.yaml, cap: cap.yaml}
+bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
+         resolution: 32, batch_size: 1}
+params: {b_x: 0.0, b_z: 0.4}
+shapes:
+  a: {type: translate, shape: bracket.bracket,
+      offset: [0, 0, 0]}
+  b: {type: translate, shape: cap.cap,
+      offset: [$b_x, 0, $b_z]}
+output: [a, b]
+constraints:
+  b_on_a: {type: touch,
+           face_a: plate/top, face_b: block/bottom}
+  b_clear: {type: interference, bodies: [b, a],
+            resolution: 32}

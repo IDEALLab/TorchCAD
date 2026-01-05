@@ -1,0 +1,14 @@
+name: assembly_basic
+
+import:
+  sph: sub_sphere.yaml
+  box: sub_box.yaml
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 32
+  batch_size: 1
+
+output: [sph.ball, box.cube]

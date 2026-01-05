@@ -1,0 +1,62 @@
+name: key_slot
+# A block with a slot (difference) and a key. The slot's floor and walls are the cutter's faces.
+# The constraints at the end of the file: the key sits flat on the slot floor (cutter/bottom), its front against the
+# slot wall (cutter/front). The key is as wide as the slot. The commented entry is an alternative wall.
+# A solver (outside TorchCAD) moves the key.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  block_x: 0.0
+  block_y: 0.0
+  block_z: -0.4
+  block_rx: 0.0
+  block_ry: 0.0
+  block_rz: 0.0
+  key_x: 0.4
+  key_y: -0.3
+  key_z: 0.5
+  key_rx: 10.0
+  key_ry: 20.0
+  key_rz: -30.0
+shapes:
+  block_box:
+    type: box
+    size: [1.6, 1.2, 0.6]
+    center: [0, 0, 0]
+  cutter:
+    type: box
+    size: [2.0, 0.4, 0.4]
+    center: [0, 0, 0.2]
+  block_shape:
+    type: difference
+    shapes: [block_box, cutter]
+  key_box:
+    type: box
+    size: [0.6, 0.4, 0.3]
+    center: [0, 0, 0]
+  turned_block:
+    type: rotate
+    shape: block_shape
+    rotation_vector: [$block_rx, $block_ry, $block_rz]
+  block:
+    type: translate
+    shape: turned_block
+    offset: [$block_x, $block_y, $block_z]
+  turned_key:
+    type: rotate
+    shape: key_box
+    rotation_vector: [$key_rx, $key_ry, $key_rz]
+  key:
+    type: translate
+    shape: turned_key
+    offset: [$key_x, $key_y, $key_z]
+output: [block, key]
+constraints:
+  key_on_floor: {type: touch, face_a: cutter/bottom, face_b: key_box/bottom}
+  key_on_wall: {type: touch, face_a: cutter/front, face_b: key_box/front}
+#  key_on_back_wall: {type: touch, face_a: cutter/back, face_b: key_box/back}

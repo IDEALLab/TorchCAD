@@ -1,0 +1,35 @@
+name: grazing
+# A rod almost parallel to a plate (tilt 0.05 degrees): a near-line contact. Faces: plate top (flat), rod side.
+# Face a: a/a_shape/top. Face b: b/turned_b/b_shape/b_disk. Brute-force spacing for tests: 0.01.
+# Pose of body b = params b_x, b_y, b_z (offset) and b_rx, b_ry, b_rz (rotation vector, degrees).
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 64
+  batch_size: 1
+params: {b_x: 0.0, b_y: 0.0, b_z: 0.3, b_rx: 0.0, b_ry: 0.05, b_rz: 0.0}
+shapes:
+  a_shape:
+    type: box
+    size: [3.0, 3.0, 0.4]
+    center: [0, 0, -0.2]
+  a:
+    type: translate
+    shape: a_shape
+    offset: [0, 0, 0]
+  b_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: yz
+  b_shape: {type: extrude, shape: b_disk, axis: x, min: -0.6, max: 0.6}
+  turned_b:
+    type: rotate
+    shape: b_shape
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+output: [a, b]

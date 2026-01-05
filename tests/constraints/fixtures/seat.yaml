@@ -1,0 +1,78 @@
+# Seat: a box seated 3-2-1 on a housing corner whose walls are a little off square (back_lean, back_turn, side_lean,
+# degrees: change them in Params, then Solve again).
+# The constraint at the end of the file: Seat with walls (floor top, back wall face, side wall face) and the box's
+# faces (bottom, front, left). A solver (outside TorchCAD) moves the box: the bottom lies flush, the front rests
+# on the back wall along an edge, the left on the side wall at a corner.
+# The commented entries compare: three Touches in place of the Seat. With the walls off square they fight (the cost
+# stays above 0) and corners sink into the walls.
+# Pose of the box = params b_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+name: seat
+bounds:
+  x: [-0.6, 1.4]
+  y: [-0.6, 1.4]
+  z: [-0.6, 1.4]
+  resolution: 64
+  batch_size: 1
+params:
+  back_lean: 4.0
+  back_turn: 2.0
+  side_lean: -3.0
+  b_x: 0.15
+  b_y: 0.2
+  b_z: 0.25
+  b_rx: 4.0
+  b_ry: -3.0
+  b_rz: 12.0
+shapes:
+  floor:
+    type: box
+    size: [1.8, 1.8, 0.2]
+    center: [0.6, 0.6, -0.1]
+  back_slab:
+    type: box
+    size: [1.8, 0.2, 1.0]
+    center: [0.6, -0.1, 0.4]
+  back_leaned:
+    type: rotate
+    shape: back_slab
+    rotation_vector: [$back_lean, 0, 0]
+  back_turned:
+    type: rotate
+    shape: back_leaned
+    rotation_vector: [0, 0, $back_turn]
+  side_slab:
+    type: box
+    size: [0.2, 1.8, 1.0]
+    center: [-0.1, 0.6, 0.4]
+  side_leaned:
+    type: rotate
+    shape: side_slab
+    rotation_vector: [0, $side_lean, 0]
+  housing:
+    type: union
+    shapes: [floor, back_turned, side_leaned]
+  a:
+    type: translate
+    shape: housing
+    offset: [0, 0, 0]
+  b_shape:
+    type: box
+    size: [0.8, 0.5, 0.3]
+    center: [0.4, 0.25, 0.15]
+  turned_b:
+    type: rotate
+    shape: b_shape
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+output: [a, b]
+constraints:
+  box_in_corner:
+    type: seat
+    walls: [floor/top, back_slab/back, side_slab/right]
+    faces: [b_shape/bottom, b_shape/front, b_shape/left]
+#  bottom_on_floor: {type: touch, face_a: floor/top, face_b: b_shape/bottom}
+#  front_on_back_wall: {type: touch, face_a: back_slab/back, face_b: b_shape/front}
+#  left_on_side_wall: {type: touch, face_a: side_slab/right, face_b: b_shape/left}

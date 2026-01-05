@@ -1,0 +1,62 @@
+# A pin in a zero-clearance hole, pulled out along three paths. Each interference entry with path: measures the
+# pin (bodies[0]) along its whole path against the plate (bodies[1]).
+# Try (Assembly tab): straight_out reads ok (an exact touch at clearance 0). straight_with_gap asks for 0.02 of
+# clearance, which the tight hole cannot give: x. wobble_out moves the pin sideways while it is still in the hole:
+# x. Click a row: the pin moves to t*, the path time of the deepest point.
+# Change wobble to 0: wobble_out reads ok. Change lift below 0.5: the pin stays partly in the hole (still ok).
+name: pin_lift_swept
+bounds:
+  x: [-1.2, 1.2]
+  y: [-1.2, 1.2]
+  z: [-1.2, 1.2]
+  resolution: 64
+  batch_size: 1
+params:
+  pin_radius: 0.25
+  lift: 0.6
+  wobble: 0.1
+shapes:
+  slab:
+    type: box
+    size: [2.0, 2.0, 0.5]
+    center: [0, 0, 0]
+  hole_circle:
+    type: circle
+    radius: $pin_radius
+    center: [0, 0]
+    plane: xy
+  hole:
+    type: extrude
+    shape: hole_circle
+    axis: z
+    min: -1.0
+    max: 1.0
+  plate:
+    type: difference
+    shapes: [slab, hole]
+  pin_circle:
+    type: circle
+    radius: $pin_radius
+    center: [0, 0]
+    plane: xy
+  pin:
+    type: extrude
+    shape: pin_circle
+    axis: z
+    min: -0.25
+    max: 0.25
+output: [plate, pin]
+paths:
+  up:
+    type: linear
+    shape: pin
+    translate_by: [0, 0, $lift]
+  up_wobbling:
+    type: bspline
+    shape: pin
+    degree: 2
+    points: [[$wobble, 0, 0.3], [0, 0, 0.45], [0, 0, $lift]]
+constraints:
+  straight_out: {type: interference, bodies: [pin, plate], clearance: 0.0, resolution: 32, path: up}
+  straight_with_gap: {type: interference, bodies: [pin, plate], clearance: 0.02, resolution: 32, path: up}
+  wobble_out: {type: interference, bodies: [pin, plate], clearance: 0.0, resolution: 32, path: up_wobbling}

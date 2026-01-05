@@ -1,0 +1,44 @@
+name: small_hole_fat_rod
+# A rod of radius 0.3 across a hole of radius 0.1, above the plate: it rests on the rim. Faces: hole wall, rod side.
+# Face a: a/a_shape/hole/hole_disk. Face b: b/turned_b/b_shape/b_disk. Brute-force spacing for tests: 0.01.
+# Pose of body b = params b_x, b_y, b_z (offset) and b_rx, b_ry, b_rz (rotation vector, degrees).
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 64
+  batch_size: 1
+params: {b_x: 0.0, b_y: 0.0, b_z: 0.5, b_rx: 0.0, b_ry: 0.0, b_rz: 10.0}
+shapes:
+  plate_box:
+    type: box
+    size: [1.6, 1.6, 0.4]
+    center: [0, 0, -0.2]
+  hole_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xy
+  hole: {type: extrude, shape: hole_disk, axis: z, min: -0.6, max: 0.2}
+  a_shape:
+    type: difference
+    shapes: [plate_box, hole]
+  a:
+    type: translate
+    shape: a_shape
+    offset: [0, 0, 0]
+  b_disk:
+    type: circle
+    radius: 0.3
+    center: [0, 0]
+    plane: yz
+  b_shape: {type: extrude, shape: b_disk, axis: x, min: -0.5, max: 0.5}
+  turned_b:
+    type: rotate
+    shape: b_shape
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+output: [a, b]

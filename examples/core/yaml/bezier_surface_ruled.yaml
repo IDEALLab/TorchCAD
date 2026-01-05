@@ -1,0 +1,36 @@
+name: bezier_surface_ruled
+
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 64
+  batch_size: 1
+
+workplanes:
+  bottom_wp:
+    base: xz
+    offset: -1.0
+  top_wp:
+    base: xz
+    offset: 1.0
+
+curves:
+  bottom_curve:
+    control_points: [[-1.5, 0], [-0.5, 0.5], [0.5, -0.5], [1.5, 0]]
+    workplane: bottom_wp
+    color: blue
+  top_curve:
+    control_points: [[-1.5, 0], [-0.5, -0.3], [0.5, 0.3], [1.5, 0]]
+    workplane: top_wp
+    color: red
+
+shapes:
+  surf:
+    type: bezier_surface
+    curve1: bottom_curve
+    curve2: top_curve
+    r1: 1.0
+    r2: 1.0
+
+output: surf

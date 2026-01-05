@@ -1,0 +1,19 @@
+name: sub_box
+
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 32
+  batch_size: 1
+
+params:
+  box_size: 1.0
+
+shapes:
+  cube:
+    type: box
+    size: [$box_size, $box_size, $box_size]
+    center: [0, 0, 0]
+
+output: cube

@@ -1,0 +1,60 @@
+name: bracket_plate
+# L-bracket (union of 2 boxes) and a base plate. The constraint at the end of the file: the bracket's foot (foot/bottom)
+# rests flat on the plate top. The commented entry is an alternative: the bracket lies on the back of its upright.
+# A solver (outside TorchCAD) moves the bracket.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: -0.6
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  bracket_x: 0.3
+  bracket_y: 0.2
+  bracket_z: 0.3
+  bracket_rx: 15.0
+  bracket_ry: -10.0
+  bracket_rz: 25.0
+shapes:
+  plate_box:
+    type: box
+    size: [2.0, 1.6, 0.2]
+    center: [0, 0, 0]
+  foot:
+    type: box
+    size: [0.8, 0.5, 0.1]
+    center: [0, 0, 0]
+  upright:
+    type: box
+    size: [0.1, 0.5, 0.7]
+    center: [-0.35, 0, 0.3]
+  bracket_shape:
+    type: union
+    shapes: [foot, upright]
+  turned_plate:
+    type: rotate
+    shape: plate_box
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_bracket:
+    type: rotate
+    shape: bracket_shape
+    rotation_vector: [$bracket_rx, $bracket_ry, $bracket_rz]
+  bracket:
+    type: translate
+    shape: turned_bracket
+    offset: [$bracket_x, $bracket_y, $bracket_z]
+output: [plate, bracket]
+constraints:
+  foot_on_plate: {type: touch, face_a: plate_box/top, face_b: foot/bottom}
+#  upright_on_plate: {type: touch, face_a: plate_box/top, face_b: upright/left}

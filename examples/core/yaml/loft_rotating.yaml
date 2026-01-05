@@ -1,0 +1,32 @@
+name: loft_rotating
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-0.5, 3.5]
+  resolution: 512
+  batch_size: 1
+params:
+  side: 1.5
+  height: 3.0
+  twist: 90
+shapes:
+  square_base:
+    type: rectangle_sharp
+    size: [$side, $side]
+    center: [0, 0]
+    plane: xy
+  square_top:
+    type: rectangle_sharp
+    size: [$side, $side]
+    center: [0, 0]
+    plane: xy
+  twisted:
+    type: loft
+    shape_start: square_base
+    shape_end: square_top
+    axis: z
+    min: 0
+    max: $height
+    rotation_start: 0
+    rotation_end: $twist
+output: twisted

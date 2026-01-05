@@ -1,0 +1,55 @@
+name: rod_plate
+# A rod tilted above a plate: the closest point of its side is on the rim of its end cap. Faces: plate top (flat), rod side.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  rod_x: 0.2
+  rod_y: 0.1
+  rod_z: 0.35
+  rod_rx: 3.0
+  rod_ry: 0.0
+  rod_rz: 20.0
+shapes:
+  plate_shape:
+    type: box
+    size: [2.4, 2.0, 0.4]
+    center: [0, 0, -0.2]
+  rod_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xz
+  rod_shape:
+    type: extrude
+    shape: rod_disk
+    axis: y
+    min: -0.4
+    max: 0.4
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_rod:
+    type: rotate
+    shape: rod_shape
+    rotation_vector: [$rod_rx, $rod_ry, $rod_rz]
+  rod:
+    type: translate
+    shape: turned_rod
+    offset: [$rod_x, $rod_y, $rod_z]
+output: [plate, rod]

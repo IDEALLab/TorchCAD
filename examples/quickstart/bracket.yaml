@@ -1,0 +1,14 @@
+# bracket.yaml
+bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
+         resolution: 64, batch_size: 1}
+params: {boss_r: 0.5}
+shapes:
+  plate: {type: box,
+          size: [2.4, 1.6, 0.4]}
+  boss_circle: {type: circle, radius: $boss_r,
+                center: [0.35, 0], plane: xy}
+  boss: {type: extrude, shape: boss_circle,
+         axis: z, min: -0.2, max: 0.6}
+  bracket: {type: union, shapes: [plate, boss],
+            density: 2700}
+output: bracket

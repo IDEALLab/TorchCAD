@@ -1,0 +1,115 @@
+[project]
+
+site_name = "TorchCAD Documentation"
+site_description = "Differentiable SDF CAD library for PyTorch"
+site_url = "https://torchcad.ideal.ethz.ch/"
+repo_url = "https://github.com/IDEALLab/TorchCAD/"
+docs_dir = "content"
+
+extra_javascript = [
+    "js/mathjax.js",
+    "https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"
+]
+
+nav = [
+   {
+     "Getting Started" = [
+       "getting-started/index.md",
+       "getting-started/quick_start.md",
+       "getting-started/installation.md",
+     ]
+   },
+   "shapes.md",
+   "constraints.md",
+   "batching.md",
+   "compiler.md",
+   "octree_mesher.md",
+   "feature_meshing.md",
+   "aerodynamics.md",
+   "mass_properties.md",
+   "graph.md",
+   "gui.md",
+   {
+     "Tutorials" = [
+       "tutorials/basic-shapes.md",
+       "tutorials/csg-operations.md"
+     ]
+   },
+   "api.md",
+]
+
+[project.plugins.mkdocstrings]
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["../"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+heading_level = 3
+show_root_heading = true
+summary = true
+show_symbol_type_heading = true
+show_symbol_type_toc = true
+signature_crossrefs = true
+separate_signature = true
+show_signature_annotations = true
+merge_init_into_class = true
+show_bases = true
+show_inheritance_diagram = true
+
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }
+]
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.pymdownx.details]
+
+[project.theme]
+
+custom_dir = "templates"
+logo = "static/img/logo.svg"
+favicon = "static/favicon.png"
+language = "en"
+features = [
+    "announce.dismiss",
+    "content.code.annotate",
+    "content.code.copy",
+    "content.code.select",
+    "content.footnote.tooltips",
+    "content.tabs.link",
+    "content.tooltips",
+    "navigation.footer",
+    # no navigation.instant: it cannot load the landing page, which does not use the documentation layout
+    "navigation.path",
+    "navigation.sections",
+    "navigation.top",
+    "navigation.tracking",
+    "search.highlight",
+    "navigation.indexes",
+]
+
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/IDEALLab/TorchCAD/"
+
+[project.extra]
+generator = false
+
+[project.markdown_extensions.pymdownx.arithmatex]
+generic = true
+[project.markdown_extensions.pymdownx.blocks.caption]
+[project.markdown_extensions.footnotes]
+
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true

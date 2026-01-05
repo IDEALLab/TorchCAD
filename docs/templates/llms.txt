@@ -1,0 +1,53 @@
+# TorchCAD
+
+> A code-driven, GPU-accelerated CAD kernel in PyTorch, with gradients from assembly constraints and interference checks to design parameters. Constraints such as touch, distance or angle are declared in the YAML DSL and evaluated jointly with a single call: `prog.evaluate_constraints()`. This call does not solve these constraints. Instead, it returns two differentiable quantities for each constraint. A differentiable metric for solid-to-solid interference that combines an octree-based overlap volume with a deepest-point search to resolve small interference. It is zero when the bodies do not interfere and positive when they do. Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.
+
+Install (Python 3.11 or later):
+
+```bash
+pip install torchcad
+```
+
+The GUI needs `pip install "torchcad[gui]"` and is started with `torchcad gui`.
+
+## Paper
+
+- [PDF](https://torchcad.ideal.ethz.ch/paper.pdf): TorchCAD: A Differentiable Implicit Geometry Kernel, Tim Aebersold, Gerhard Bräunlich, Mark Fuge, preprint, 2026-12-22
+- [Markdown](https://torchcad.ideal.ethz.ch/paper.md): the full text with equations in LaTeX, code, captions and references
+- [arXiv](https://arxiv.org/abs/XXXX.XXXXX): placeholder, the id follows
+- [BibTeX](https://torchcad.ideal.ethz.ch/torchcad.bib)
+
+## Code
+
+- [GitHub repository](https://github.com/IDEALLab/TorchCAD): source, examples and notebooks, LGPL-3.0-or-later
+
+## Getting started
+
+- [Getting Started](https://torchcad.ideal.ethz.ch/getting-started/): What TorchCAD is and how its YAML → SDF → mesh pipeline works
+- [Quick Start](https://torchcad.ideal.ethz.ch/getting-started/quick_start/): Load a shape, extract a mesh, and visualize — minimal working example
+- [Installation](https://torchcad.ideal.ethz.ch/getting-started/installation/): Requirements and install steps for TorchCAD
+
+## Tutorials
+
+- [Tutorials](https://torchcad.ideal.ethz.ch/tutorials/): Step-by-step tutorials for TorchCAD — run interactively in Google Colab
+- [Basic Shapes](https://torchcad.ideal.ethz.ch/tutorials/basic-shapes/): Load primitives from YAML, extract meshes, and visualize — your first TorchCAD program
+- [CSG Operations](https://torchcad.ideal.ethz.ch/tutorials/csg-operations/): Combine shapes with union, intersection, difference, and smooth variants
+- [Batched Optimization](https://torchcad.ideal.ethz.ch/tutorials/batched-optimization/): Evaluate B design variants in one pass and optimize geometry end-to-end
+- [Aero Workflow](https://torchcad.ideal.ethz.ch/tutorials/aero-workflow/): CST wing geometry → VLM / lifting line → L/D optimization
+
+## Documentation
+
+- [Shapes Reference](https://torchcad.ideal.ethz.ch/shapes/): All primitives, CSG operations, and transforms available in TorchCAD
+- [Batching Reference](https://torchcad.ideal.ethz.ch/batching/): How [B, K] tensor parameters work across TorchCAD operations
+- [Compiled Evaluation](https://torchcad.ideal.ethz.ch/compiler/): How CADProgram evaluation compiles to fused kernels, when it falls back to eager, and named taps
+- [Octree Mesher](https://torchcad.ideal.ethz.ch/octree_mesher/): Batched sparse-octree mesher with a DMC and a DC surface, Hermite-plane vertex gradients, CUDA kernels
+- [Incremental Trace](https://torchcad.ideal.ethz.ch/incremental_trace/): After a YAML edit, re-record only the named nodes that changed and replay the recorded tape fragments of the others
+- [Aerodynamics](https://torchcad.ideal.ethz.ch/aerodynamics/): Differentiable CST wing geometry, VLM, lifting line, NeuralFoil, stability derivatives
+- [Mass Properties](https://torchcad.ideal.ethz.ch/mass_properties/): Mass, center of gravity, and inertia for massive parts — YAML keys, prog.mass_properties(), error modes, batching, gradients
+- [Graph Format](https://torchcad.ideal.ethz.ch/graph/): Convert CAD programs to PyTorch Geometric graphs for GNN training
+- [GUI](https://torchcad.ideal.ethz.ch/gui/): Live mesh preview, analysis tools, and design parameter browser
+- [API Reference](https://torchcad.ideal.ethz.ch/api/): generated from the docstrings
+
+## Optional
+
+- [Everything in one file](https://torchcad.ideal.ethz.ch/llms-full.txt): the landing page and all documentation pages as Markdown

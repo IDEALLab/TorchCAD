@@ -1,0 +1,25 @@
+name: simple_cylinder
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-0.5, 2.5]
+  resolution: 512
+  batch_size: 1
+params:
+  radius: 1.0
+  height: 2.0
+  center_x: 0.0
+  center_y: 0.0
+shapes:
+  base_circle:
+    type: circle
+    radius: $radius
+    center: [$center_x, $center_y]
+    plane: xy
+  cylinder:
+    type: extrude
+    shape: base_circle
+    axis: z
+    min: 0
+    max: $height
+output: cylinder

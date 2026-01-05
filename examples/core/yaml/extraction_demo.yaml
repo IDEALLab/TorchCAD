@@ -1,0 +1,21 @@
+name: extraction_demo
+bounds:
+  x: [-1.0, 1.0]
+  y: [-1.0, 1.0]
+  z: [-1.0, 1.0]
+  resolution: 128
+  batch_size: 1
+shapes:
+  bolt:
+    type: box
+    size: [1.0, 0.4, 0.4]
+    center: [0.0, 0.0, 0.0]
+paths:
+  extract:
+    type: linear
+    shape: bolt
+    translate_by: [3.0, 0.0, 0.0]
+    rotate_by:
+      axis: z
+      angle: 30
+output: bolt

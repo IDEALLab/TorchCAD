@@ -1,0 +1,102 @@
+name: complex_boolean_extrude
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-0.5, 3.5]
+  resolution: 512
+  batch_size: 1
+
+params:
+  # Base 2D profile parameters
+  outer_radius: 2.0
+  inner_radius: 1.0
+  notch_size: 0.4
+  notch_offset_pos: 1.5
+  notch_offset_neg: -1.5
+
+  # Extrusion parameter
+  extrude_height: 3.0
+
+  # 3D boolean parameters
+  hole_radius: 0.6
+  hole1_x: 1.2
+  hole2_x: -1.2
+
+shapes:
+  # === 2D Profile Construction ===
+  # Step 1: Create ring (outer - inner)
+  outer_circle:
+    type: circle
+    radius: $outer_radius
+    center: [0, 0]
+    plane: xy
+
+  inner_circle:
+    type: circle
+    radius: $inner_radius
+    center: [0, 0]
+    plane: xy
+
+  ring:
+    type: difference
+    shapes: [outer_circle, inner_circle]
+
+  # Step 2: Add rectangular notches
+  notch1:
+    type: rectangle
+    size: [$notch_size, 0.6]
+    center: [$notch_offset_pos, 0]
+    plane: xy
+
+  notch2:
+    type: rectangle
+    size: [$notch_size, 0.6]
+    center: [$notch_offset_neg, 0]
+    plane: xy
+
+  profile_with_notches:
+    type: difference
+    shapes: [ring, notch1, notch2]
+
+  # === 3D Extrusion ===
+  extruded_base:
+    type: extrude
+    shape: profile_with_notches
+    axis: z
+    min: 0
+    max: $extrude_height
+
+  # === 3D Boolean Operations ===
+  # Add cylindrical holes through the extrusion
+  hole1_circle:
+    type: circle
+    radius: $hole_radius
+    center: [$hole1_x, 0]
+    plane: xy
+
+  hole1:
+    type: extrude
+    shape: hole1_circle
+    axis: z
+    min: -0.1
+    max: 3.6
+
+  hole2_circle:
+    type: circle
+    radius: $hole_radius
+    center: [$hole2_x, 0]
+    plane: xy
+
+  hole2:
+    type: extrude
+    shape: hole2_circle
+    axis: z
+    min: -0.1
+    max: 3.6
+
+  # Final result: extruded profile with holes
+  result:
+    type: difference
+    shapes: [extruded_base, hole1, hole2]
+
+output: result

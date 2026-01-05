@@ -1,0 +1,50 @@
+name: bars
+# Roof pod support, after Waymo US11603048 Figs. 6A/6B/7 (bar positions measured on Fig. 6A, origin under the lidar ring). Units: m. Roof at z = 0 (flat), x = car forward.
+#   bars : 2 lateral extruded Al channels (front, rear), hollow rectangle, >= 25 mm above the roof
+#   feet : die-cast Al, one per bar end, bolted to the roof (clamped in the modal solve)
+
+bounds:
+  x: [-0.70, 0.40]
+  y: [-0.65, 0.65]
+  z: [-0.01, 0.08]
+  resolution: 256
+  batch_size: 1
+
+params:
+  bar_xf: 0.27        # front bar centre line (Fig. 6A: ~0.12 m behind the pod front face)
+  bar_xr: -0.59       # rear bar centre line (Fig. 6A: at the tail)
+  bar_w: 0.07         # bar section, fore/aft
+  bar_z0: 0.025       # bar bottom = roof clearance (patent: >= 25 mm)
+  bar_z1: 0.065       # bar top = frame seat
+  bar_t: 0.005        # extrusion wall
+  bar_half_span: 0.60 # bar ends at y = +-bar_half_span
+  foot_y: 0.55        # foot centre
+
+shapes:
+  # ---------------- bars: hollow rectangular extrusions along y ----------------
+  bar_f_solid: {type: box, min: ["$bar_xf - $bar_w / 2", "-$bar_half_span", $bar_z0], max: ["$bar_xf + $bar_w / 2", $bar_half_span, $bar_z1]}
+  bar_r_solid: {type: box, min: ["$bar_xr - $bar_w / 2", "-$bar_half_span", $bar_z0], max: ["$bar_xr + $bar_w / 2", $bar_half_span, $bar_z1]}
+  bar_f_box: {type: shell, shape: bar_f_solid, thickness: $bar_t, mode: inward}
+  bar_r_box: {type: shell, shape: bar_r_solid, thickness: $bar_t, mode: inward}
+  # open the bar ends (extrusion), keep the 4 walls
+  ends_2d_p: {type: rectangle, min: [-0.70, "$bar_half_span - $bar_t - 0.001"], max: [0.40, 0.66], plane: xy}
+  ends_2d_m: {type: rectangle, min: [-0.70, -0.66], max: [0.40, "-$bar_half_span + $bar_t + 0.001"], plane: xy}
+  ends_2d: {type: union, shapes: [ends_2d_p, ends_2d_m]}
+  ends_cut_2d: {type: intersection, shapes: [ends_2d, inner_2d]}
+  inner_f: {type: rectangle, min: ["$bar_xf - $bar_w / 2 + $bar_t", -0.66], max: ["$bar_xf + $bar_w / 2 - $bar_t", 0.66], plane: xy}
+  inner_r: {type: rectangle, min: ["$bar_xr - $bar_w / 2 + $bar_t", -0.66], max: ["$bar_xr + $bar_w / 2 - $bar_t", 0.66], plane: xy}
+  inner_2d: {type: union, shapes: [inner_f, inner_r]}
+  ends_cut: {type: extrude, shape: ends_cut_2d, axis: z, min: "$bar_z0 + $bar_t", max: "$bar_z1 - $bar_t"}
+  bars_closed: {type: union, shapes: [bar_f_box, bar_r_box]}
+  bars: {type: difference, shapes: [bars_closed, ends_cut], color: silver}
+
+  # ---------------- feet: lower foot on the roof, upper foot around the bar end ----------------
+  foot_pp: {type: box, min: ["$bar_xf - 0.045", "$foot_y - 0.04", 0.0], max: ["$bar_xf + 0.045", "$foot_y + 0.04", "$bar_z0"]}
+  foot_pm: {type: box, min: ["$bar_xf - 0.045", "-$foot_y - 0.04", 0.0], max: ["$bar_xf + 0.045", "-$foot_y + 0.04", "$bar_z0"]}
+  foot_mp: {type: box, min: ["$bar_xr - 0.045", "$foot_y - 0.04", 0.0], max: ["$bar_xr + 0.045", "$foot_y + 0.04", "$bar_z0"]}
+  foot_mm: {type: box, min: ["$bar_xr - 0.045", "-$foot_y - 0.04", 0.0], max: ["$bar_xr + 0.045", "-$foot_y + 0.04", "$bar_z0"]}
+  feet: {type: union, shapes: [foot_pp, foot_pm, foot_mp, foot_mm], color: royalblue}
+
+output:
+  bars: bars
+  feet: feet

@@ -1,0 +1,16 @@
+name: assembly_param_override
+
+import:
+  sph:
+    file: sub_sphere.yaml
+    params:
+      radius: 2.0
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 32
+  batch_size: 1
+
+output: sph.ball

@@ -1,0 +1,69 @@
+name: hole_rim
+# A rod above the top rim of a hole in a plate, sliding across it: the rim circle of the hole wall is closest. Faces: hole wall (cut), rod side.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  rod_x: 0.0
+  rod_y: -0.35
+  rod_z: 0.14
+  rod_rx: 0.0
+  rod_ry: 6.0
+  rod_rz: 25.0
+shapes:
+  plate_box:
+    type: box
+    size: [1.6, 1.2, 0.4]
+    center: [0, 0, -0.2]
+  hole_disk:
+    type: circle
+    radius: 0.2
+    center: [0, 0]
+    plane: xy
+  hole:
+    type: extrude
+    shape: hole_disk
+    axis: z
+    min: -0.6
+    max: 0.2
+  plate_shape:
+    type: difference
+    shapes: [plate_box, hole]
+  rod_disk:
+    type: circle
+    radius: 0.08
+    center: [0, 0]
+    plane: yz
+  rod_shape:
+    type: extrude
+    shape: rod_disk
+    axis: x
+    min: -0.5
+    max: 0.5
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_rod:
+    type: rotate
+    shape: rod_shape
+    rotation_vector: [$rod_rx, $rod_ry, $rod_rz]
+  rod:
+    type: translate
+    shape: turned_rod
+    offset: [$rod_x, $rod_y, $rod_z]
+output: [plate, rod]

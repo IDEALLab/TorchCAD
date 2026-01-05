@@ -1,0 +1,55 @@
+name: torus_plate
+# A tilted torus (revolve of a circle about z) sliding past the end of a plate: the plate top is a flat face, unbounded (CAD rule). Faces: plate top (flat), torus.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  torus_x: 0.6
+  torus_y: 0.2
+  torus_z: 0.25
+  torus_rx: 15.0
+  torus_ry: 0.0
+  torus_rz: 0.0
+shapes:
+  plate_shape:
+    type: box
+    size: [2.4, 2.0, 0.4]
+    center: [0, 0, -0.2]
+  torus_ring:
+    type: circle
+    radius: 0.08
+    center: [0.3, 0.0]
+    plane: xz
+  torus_shape:
+    type: revolve
+    shape: torus_ring
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_torus:
+    type: rotate
+    shape: torus_shape
+    rotation_vector: [$torus_rx, $torus_ry, $torus_rz]
+  torus:
+    type: translate
+    shape: turned_torus
+    offset: [$torus_x, $torus_y, $torus_z]
+output: [plate, torus]

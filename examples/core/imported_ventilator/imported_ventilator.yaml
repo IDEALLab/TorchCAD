@@ -1,0 +1,28 @@
+name: imported_ventilator_example
+
+# A real B-rep imported as a sparse-brick SDF: a thin-bladed ventilator
+# impeller (Ventilator.stp) baked at the `normal` preset (eff 384^3, ~20k
+# surface bricks). Thin blades are the torture case the sparse backend was
+# built for — the coarse grid tracks far-field while surface-only bricks
+# resolve the blade shells.
+#
+# Re-bake your own with:
+#     torchcad import Ventilator.stp -o ventilator.safetensors          # normal
+#     torchcad import Ventilator.stp -o ventilator.safetensors -q fine  # 99.8%
+
+bounds:
+  # Matches the asset's baked bounding cube (lo/hi); far-field is box-extended
+  # so a little slack around the part is harmless.
+  x: [-44.0, 44.0]
+  y: [-44.0, 44.0]
+  z: [-37.0, 52.0]
+  resolution: 128
+  batch_size: 1
+
+shapes:
+  # The imported asset. No placement params — compose with translate/rotate/scale.
+  ventilator:
+    type: imported_sdf_lookup
+    asset: ./ventilator.safetensors
+
+output: ventilator

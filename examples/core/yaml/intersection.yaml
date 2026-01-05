@@ -1,0 +1,23 @@
+name: rounded_cube
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  sphere_radius: 1.3
+  cube_size: 2.0
+shapes:
+  sphere:
+    type: sphere
+    radius: $sphere_radius
+    center: [0, 0, 0]
+  cube:
+    type: box
+    size: [$cube_size, $cube_size, $cube_size]
+    center: [0, 0, 0]
+  rounded:
+    type: intersection
+    shapes: [sphere, cube]
+output: rounded

@@ -1,0 +1,28 @@
+name: bezier_halfplane_angled_demo
+
+bounds:
+  x: [-4.0, 4.0]
+  y: [-4.0, 4.0]
+  z: [-4.0, 4.0]
+  resolution: 16
+  batch_size: 1
+
+workplanes:
+  tilted_wp:
+    base: xz
+    offset: 1.5
+    rotate: 30
+    rotate_axis: x
+
+curves:
+  wiggly:
+    control_points: [[-3, -1.5], [-1, 3.0], [1, -2.5], [3, 1.0]]
+    workplane: tilted_wp
+    color: blue
+
+shapes:
+  hp:
+    type: bezier_halfplane
+    curve: wiggly
+
+output: hp

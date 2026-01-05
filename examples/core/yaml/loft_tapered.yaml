@@ -1,0 +1,24 @@
+name: loft_tapered
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-0.5, 5.5]
+  resolution: 512
+  batch_size: 1
+params:
+  tip_scale: 0.5
+shapes:
+  profile:
+    type: circle
+    radius: 1.0
+    center: [0, 0]
+    plane: xy
+  tapered:
+    type: loft
+    shape_start: profile
+    shape_end: profile
+    axis: z
+    min: 0
+    max: 5
+    scale_end: $tip_scale
+output: tapered

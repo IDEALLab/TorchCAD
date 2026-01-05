@@ -1,0 +1,33 @@
+name: ruled_loft_twist
+# A 2x1 rectangle swept along z, twisted 90 degrees and tapered to 1/4 size.
+# `ruled_loft` interpolates the affine MATRIX of the two end transforms, so
+# every point of the profile connects by a straight line -- a true ruled
+# surface with straight edges (unlike `loft`, which interpolates the rotation
+# ANGLE and bows the edges). The taper is expressed via scale_end on the single
+# swept shape. This is the building block for trapezoidal_cst_wing.
+bounds:
+  x: [-1.5, 1.5]
+  y: [-1.5, 1.5]
+  z: [-0.2, 3.2]
+  resolution: 256
+  batch_size: 1
+params:
+  twist: 90
+  height: 3.0
+shapes:
+  section:
+    type: rectangle
+    size: [2.0, 1.0]
+    center: [0, 0]
+    plane: xy
+  column:
+    type: ruled_loft
+    shape: section
+    axis: z
+    min: 0
+    max: $height
+    rotation_start: 0
+    rotation_end: $twist
+    scale_start: 1.0
+    scale_end: 0.25
+output: column

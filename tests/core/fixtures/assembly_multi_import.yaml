@@ -1,0 +1,13 @@
+name: assembly_multi_import
+
+import:
+  parts: sub_multi_output.yaml
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 32
+  batch_size: 1
+
+output: [parts.small_sphere, parts.big_box, parts.combined]

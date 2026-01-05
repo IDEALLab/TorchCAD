@@ -1,0 +1,49 @@
+name: multi_body_three
+bounds:
+  x: [-3.0, 3.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+
+params:
+  # Sphere parameters
+  sphere_radius: 0.8
+  sphere_offset_x: -1.5
+
+  # Box parameters
+  box_size: 1.2
+  box_offset_x: 0.0
+
+  # Cylinder parameters
+  cylinder_radius: 0.5
+  cylinder_offset_x: 1.5
+
+shapes:
+  # Body 1: Sphere (left)
+  sphere_body:
+    type: sphere
+    radius: $sphere_radius
+    center: [$sphere_offset_x, 0, 0]
+
+  # Body 2: Box (center)
+  box_body:
+    type: box
+    size: [$box_size, $box_size, $box_size]
+    center: [$box_offset_x, 0, 0]
+
+  # Body 3: Cylinder (right) - via extrude
+  cylinder_base:
+    type: circle
+    radius: $cylinder_radius
+    center: [$cylinder_offset_x, 0]
+    plane: xy
+
+  cylinder_body:
+    type: extrude
+    shape: cylinder_base
+    axis: z
+    min: -0.75
+    max: 0.75
+
+output: [sphere_body, box_body, cylinder_body]

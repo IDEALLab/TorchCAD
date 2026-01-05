@@ -1,0 +1,76 @@
+name: bumps
+# Non-convex face: two unioned cylinders along y; a skewed rod slides across above the joint. Faces: the left cylinder's side (ends at the crease), rod side.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  bumps_x: 0.0
+  bumps_y: 0.0
+  bumps_z: 0.0
+  bumps_rx: 0.0
+  bumps_ry: 0.0
+  bumps_rz: 0.0
+  rod_x: -0.45
+  rod_y: 0.0
+  rod_z: 0.5
+  rod_rx: 0.0
+  rod_ry: 0.0
+  rod_rz: 8.0
+shapes:
+  left_disk:
+    type: circle
+    radius: 0.3
+    center: [-0.25, 0.0]
+    plane: xz
+  left:
+    type: extrude
+    shape: left_disk
+    axis: y
+    min: -0.6
+    max: 0.6
+  right_disk:
+    type: circle
+    radius: 0.3
+    center: [0.25, 0.0]
+    plane: xz
+  right:
+    type: extrude
+    shape: right_disk
+    axis: y
+    min: -0.6
+    max: 0.6
+  bumps_shape:
+    type: union
+    shapes: [left, right]
+  rod_disk:
+    type: circle
+    radius: 0.08
+    center: [0, 0]
+    plane: xz
+  rod_shape:
+    type: extrude
+    shape: rod_disk
+    axis: y
+    min: -0.4
+    max: 0.4
+  turned_bumps:
+    type: rotate
+    shape: bumps_shape
+    rotation_vector: [$bumps_rx, $bumps_ry, $bumps_rz]
+  bumps:
+    type: translate
+    shape: turned_bumps
+    offset: [$bumps_x, $bumps_y, $bumps_z]
+  turned_rod:
+    type: rotate
+    shape: rod_shape
+    rotation_vector: [$rod_rx, $rod_ry, $rod_rz]
+  rod:
+    type: translate
+    shape: turned_rod
+    offset: [$rod_x, $rod_y, $rod_z]
+output: [bumps, rod]

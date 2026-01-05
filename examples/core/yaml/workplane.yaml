@@ -1,0 +1,39 @@
+name: "workplane_demo"
+
+bounds:
+  x: [-1.2, 1.2]
+  y: [-1.2, 1.2]
+  z: [-1.2, 1.2]
+  resolution: 64
+  batch_size: 1
+
+shapes:
+  placeholder_box:
+    type: box
+    size: [0.1, 0.1, 0.1]
+    center: [0.6, 0.6, 0.6]
+
+workplanes:
+  flat_xz:
+    base: xz
+    color: green
+
+  offset_xy:
+    base: xy
+    offset: 1.5
+    color: blue
+
+  tilted_xz:
+    base: xz
+    rotate: 30
+    rotate_axis: x
+    color: orange
+
+  tilted_and_offset_xz:
+    base: xz
+    rotate: 30
+    rotate_axis: x
+    offset: 0.5
+    color: red
+
+output: placeholder_box

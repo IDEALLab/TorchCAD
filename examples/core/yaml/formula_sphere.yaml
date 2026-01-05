@@ -1,0 +1,18 @@
+name: formula_sphere
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+
+params:
+  radius: 1.0
+
+shapes:
+  custom_sphere:
+    type: formula3d
+    expression: "sqrt(x*x + y*y + z*z) - $radius"
+    radius: $radius
+
+output: custom_sphere

@@ -1,0 +1,3077 @@
+# TorchCAD: A Differentiable Implicit Geometry Kernel
+
+A code-driven, GPU-accelerated CAD kernel in PyTorch, with gradients from assembly constraints and interference checks to design parameters.
+
+Source: https://torchcad.ideal.ethz.ch/
+
+- Documentation: https://torchcad.ideal.ethz.ch/getting-started/
+- Tutorials: https://torchcad.ideal.ethz.ch/tutorials/
+- GitHub: https://github.com/IDEALLab/TorchCAD
+- Paper: https://torchcad.ideal.ethz.ch/paper.pdf (PDF), https://torchcad.ideal.ethz.ch/paper.md (Markdown), https://arxiv.org/abs/XXXX.XXXXX (placeholder)
+
+Gallery: Assemblies modeled in TorchCAD, among them a robot arm, a rocket engine, a bicycle, an airliner, a satellite, a microscope and an espresso machine.
+
+## Install
+
+```bash
+pip install torchcad
+```
+
+## Differentiable face-to-face constraints
+
+Constraints such as touch, distance or angle are declared in the YAML DSL and evaluated jointly with a single call: `prog.evaluate_constraints()`. This call does not solve these constraints. Instead, it returns two differentiable quantities for each constraint.
+
+Figure: LiDAR module on a round base. The housing is drawn as thin outlines, so that the circuit boards, the lens and the carriers inside are visible, and only mated faces are colored. Two pairs of mated faces are named: tx_flat/left on the housing with tx_carrier_flange/left on the transmitter carrier in orange, and lens_floor/bottom on the housing with lens_250_block/bottom on the lens in purple.
+
+`lidar_module.yaml`
+
+```yaml
+constraints:
+  tx_carrier_seat:
+    type: seat
+    walls: [tx_flat/left, ...]
+    faces: [tx_carrier_flange/left, ...]
+  lens_seat:
+    type: seat
+    walls: [..., lens_floor/bottom]
+    faces: [..., lens_250_block/bottom]
+```
+
+`optimization.py`
+
+```python
+R = prog.evaluate_constraints()
+loss = R['lens_seat'].equalities.square().sum()
+```
+
+## Solid-to-solid interference checking
+
+A differentiable metric for solid-to-solid interference that combines an octree-based overlap volume with a deepest-point search to resolve small interference. It is zero when the bodies do not interfere and positive when they do.
+
+Figure: Two views of robot arms that install a circuit board under a curved sheet part. At the start, purple cells mark where the bodies overlap. After 200 iterations of optimization no purple cells are left. Co-design of component and robotic assembly for a roof pod's molded sheet structural backbone.
+
+`interference.yaml`
+
+```yaml
+paths:
+  slide: {type: linear, shape: b,
+          translate_by: [1, 0, 0]}
+constraints:
+  b_slides: {type: interference, bodies: [b, a],
+             resolution: 32, path: slide}
+```
+
+`optimization.py`
+
+```python
+Q = prog.evaluate_interferences()
+```
+
+## Mesh extraction with sharp edges and persistent face and edge labels
+
+Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.
+
+Figure: Triangle mesh of a bracket, a flat plate with a round boss, with sharp edges drawn as dark lines. The top of the plate is labeled as the face bracket/solid/plate/top. The upper rim of the boss is highlighted and labeled as the edge between the faces bracket/solid/boss/end and bracket/solid/boss/boss_circle.
+
+`meshing.py`
+
+```python
+prog = CADProgram.load_from_yaml('bracket.yaml')
+mesh = prog.feature_mesh(resolution=48)
+
+labels = mesh.labels[0]
+labels.face_names   # one name per face
+labels.curve_faces  # two faces per edge
+```
+
+## Persistent face naming before and after topology changes
+
+TorchCAD does not suffer from the persistent naming problem since face names are derived statically from tree leaves. In this case "start" refers to the start face of an extrude, which was used to cut these fluid channels.
+
+Figure: Cold plate with parallel cooling channels at two iterations of an optimization. At iteration 0 the faces channel_7/start and channel_5/start are marked. At iteration 59 channel 7 has closed and is gone, and channel_5/start is still marked on the same, now wider channel.
+
+## Cite
+
+```bibtex
+@misc{aebersold2026torchcad,
+  title         = {TorchCAD: A Differentiable Implicit Geometry Kernel},
+  author        = {Aebersold, Tim and Br{\"a}unlich, Gerhard and Fuge, Mark},
+  year          = {2026},
+  eprint        = {XXXX.XXXXX},
+  archivePrefix = {arXiv}
+}
+```
+
+ETH Zürich. License: LGPL-3.0-or-later.
+
+# Documentation
+
+## Getting Started: https://torchcad.ideal.ethz.ch/getting-started/
+
+What TorchCAD is and how its YAML → SDF → mesh pipeline works.
+
+### Introduction
+
+TorchCAD is a PyTorch-based differentiable SDF (Signed Distance Function) CAD library. It lets you define parametric 3D geometry as declarative YAML, evaluate that geometry as batched PyTorch tensors, and extract meshes — all with autograd flowing end-to-end.
+
+### Core concept
+
+A TorchCAD program is a YAML file that describes a tree of **shapes** built from primitives (spheres, boxes, airfoils) combined via CSG operations (union, intersection, difference) and transforms (translate, rotate, loft). The library compiles this tree into a differentiable computation graph:
+
+```
+YAML config
+    ↓
+CADProgram (shape tree)
+    ↓
+sdf_fn([B, N, 3]) → [B, N]   (batched SDF evaluation)
+    ↓
+sparse-dmc meshing             (differentiable)
+    ↓
+verts [B, V, 3], faces [F, 3]  (PyTorch tensors, autograd-ready)
+```
+
+### Why YAML?
+
+YAML lets LLMs, scripts, and humans generate geometry without Python boilerplate. The format is intentionally declarative — no loops, no conditionals — so it's easy to version, diff, and generate programmatically.
+
+### Key features
+
+- **Analytical primitives** — sphere, box, circle, rectangle, and more with exact SDF formulas
+- **Formula primitives** — define custom SDFs as math expressions (`formula3d`, `formula2d`)
+- **Neural primitives** — load externally-trained neural SDF models (`neural3d`, `neural2d`)
+- **CSG operations** — union, intersection, difference, smooth variants
+- **Transforms** — translate, rotate, mirror, extrude, revolve, loft, shell, bezier surface
+- **Strict batching** — every parameter is a `[B, K]` tensor; evaluate B designs in one forward pass
+- **sparse-dmc meshing** — watertight mesh extraction on CPU, MPS, and CUDA with autograd
+- **Aerodynamics** — CST wing geometry, VLM, viscous lifting line, NeuralFoil — all differentiable
+- **Graph format** — export programs as PyTorch Geometric graphs for GNN training
+- **GUI** — live mesh preview, analysis tools, design parameter browser
+
+### Next steps
+
+    - [Installation](https://torchcad.ideal.ethz.ch/getting-started/installation/) — set up TorchCAD
+- [Quick Start](https://torchcad.ideal.ethz.ch/getting-started/quick_start/) — load a shape and extract a mesh
+- [Shapes Reference](https://torchcad.ideal.ethz.ch/shapes/) — every primitive and operation
+
+## Quick Start: https://torchcad.ideal.ethz.ch/getting-started/quick_start/
+
+Load a shape, extract a mesh, and visualize — minimal working example.
+
+### Load and mesh a shape
+
+```python
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+result = prog.mesh(mesher="sparse-dmc")
+verts, faces = result
+print(f"{verts.shape[1]} vertices, {faces.shape[0]} faces")
+```
+
+### Visualize
+
+```python
+prog.visualize()  # opens a pyvista window (requires [meshing] extra)
+```
+
+### Use parameters
+
+Override parameters at runtime with batched tensors:
+
+```python
+import torch
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+
+# 8 sphere variants with different radii
+radii = torch.linspace(0.5, 1.5, 8).unsqueeze(1)  # [8, 1]
+prog_batch = prog.with_params(radius=radii)
+
+results = prog_batch.mesh(mesher="sparse-dmc")  # list of 8 MeshResult
+```
+
+### Launch the GUI
+
+```bash
+torchcad gui examples/core/yaml/sphere.yaml
+```
+
+The GUI provides live mesh preview, measurement tools, aerodynamic analysis, and parameter browsing.
+
+### A minimal YAML
+
+Every YAML needs `bounds` (with `batch_size`), `shapes`, and `output`:
+
+```yaml
+name: my_first_shape
+
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 128
+  batch_size: 1
+
+shapes:
+  sphere:
+    type: sphere
+    radius: [[1.0]]    # [B, K] tensor — B=1, K=1
+    center: [0, 0, 0]
+
+output: sphere
+```
+
+### Next steps
+
+- [Shapes Reference](https://torchcad.ideal.ethz.ch/shapes/) — all primitives, CSG, and transforms
+- [Batching](https://torchcad.ideal.ethz.ch/batching/) — how `[B, K]` tensors work
+- [Tutorials](https://torchcad.ideal.ethz.ch/tutorials/) — step-by-step notebooks
+
+## Installation: https://torchcad.ideal.ethz.ch/getting-started/installation/
+
+Requirements and install steps for TorchCAD.
+
+### Requirements
+
+- Python 3.11+
+- PyTorch 2.0+ (install separately for your platform — CPU, CUDA, or MPS)
+
+### Install
+
+```bash
+git clone https://github.com/IDEALLab/TorchCAD.git
+cd TorchCAD
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+### Optional extras
+
+Install feature-specific extras as needed:
+
+```bash
+pip install -e '.[meshing]'   # pyvista — required for visualize() and GUI
+pip install -e '.[aero]'      # NeuralFoil weights for VLM / lifting line
+pip install -e '.[gui]'       # PySide6 + pyvistaqt — live GUI
+pip install -e '.[graph]'     # torch-geometric + pydot — GNN graph format
+pip install -e '.[import]'    # gmsh + point-cloud-utils — STEP/STL import
+```
+
+Install all at once:
+
+```bash
+pip install -e '.[meshing,aero,gui,graph]'
+```
+
+### Smoke test
+
+```bash
+python tests/core/test_mvp.py
+```
+
+All tests should pass. If you see MPS errors on Apple Silicon, confirm your PyTorch build includes MPS support (`torch.backends.mps.is_available()`).
+
+### Verify GPU meshing
+
+```python
+import torch
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+result = prog.mesh(mesher="sparse-dmc")
+verts, faces = result
+print(f"Mesh: {verts.shape[1]} vertices, {faces.shape[0]} faces")
+```
+
+## Shapes Reference: https://torchcad.ideal.ethz.ch/shapes/
+
+All primitives, CSG operations, and transforms available in TorchCAD.
+
+Comprehensive reference for every primitive and operation. All parameters are `[B, K]` tensors in the Python API; YAML auto-converts from scalars/lists using `batch_size` from the `bounds` section.
+
+---
+
+### 2D Primitives
+
+2D shapes require a `plane` parameter: `'xy'`, `'xz'`, or `'yz'`.
+
+#### circle
+
+```yaml
+my_circle:
+  type: circle
+  radius: 1.0           # REQUIRED
+  center: [0, 0]        # REQUIRED: 2D in-plane coordinates
+  plane: xy             # REQUIRED
+```
+
+#### rectangle
+
+Euclidean distance — smooth gradients at corners.
+
+```yaml
+# Centered mode
+my_rect:
+  type: rectangle
+  size: [2, 3]          # REQUIRED
+  center: [0, 0]
+  plane: xy
+
+# Corner mode
+my_rect:
+  type: rectangle
+  min: [0, 0]
+  max: [2, 3]
+  plane: xy
+```
+
+#### rectangle_sharp
+
+Same as `rectangle` but uses Chebyshev distance (sharp corners preserved when offset).
+
+---
+
+### 3D Primitives
+
+#### sphere
+
+```yaml
+my_sphere:
+  type: sphere
+  radius: 1.0           # REQUIRED
+  center: [0, 0, 0]     # Optional — defaults to origin
+```
+
+#### box
+
+Euclidean distance — smooth gradients at corners and edges.
+
+```yaml
+# Centered mode
+my_box:
+  type: box
+  size: [2, 3, 4]
+  center: [0, 0, 0]
+
+# Corner mode
+my_box:
+  type: box
+  min: [0, 0, 0]
+  max: [2, 3, 4]
+```
+
+#### box_sharp
+
+Same as `box` but uses Chebyshev distance.
+
+#### cylinder (circle + extrude)
+
+There is no `cylinder` type. Extrude a `circle` along the axis normal to its plane:
+
+```yaml
+base_circle:
+  type: circle
+  radius: 1.0
+  center: [0, 0]
+  plane: xy
+my_cyl:
+  type: extrude
+  shape: base_circle
+  axis: z               # normal of the circle's plane
+  min: -1.5
+  max: 1.5
+```
+
+---
+
+### Formula Primitives
+
+Define custom shapes via math expressions. The expression is the SDF: negative inside, zero on surface, positive outside.
+
+**Supported:** `+`, `-`, `*`, `/`, `^` (power), `sqrt`, `abs`, `min`, `max`, `clamp`, `lerp`, `smoothstep`, `tanh`, `sigmoid`, `sin`, `cos`, `tan`, `atan`, `atan2`, `softmin`, `softmax`, `softabs`. Trigonometry uses **degrees**. Expressions are parsed with a strict `ast` whitelist — no code-execution risk. The smooth ops (`softmin(a,b,k)`, `softmax(a,b,k)`, `softabs(x,k)`) are differentiable everywhere; higher `k` approaches the hard op.
+
+#### formula3d
+
+```yaml
+torus:
+  type: formula3d
+  expression: "sqrt((sqrt(x*x + y*y) - $major_r) * (sqrt(x*x + y*y) - $major_r) + z*z) - $minor_r"
+  major_r: $major_radius
+  minor_r: $minor_radius
+```
+
+#### formula2d
+
+```yaml
+ellipse:
+  type: formula2d
+  plane: xz
+  expression: "sqrt((x/$a)*(x/$a) + (z/$b)*(z/$b)) - 1.0"
+  a: 2.0
+  b: 1.0
+```
+
+**Plane validation:** only the in-plane variables may appear in the expression.
+
+**Common patterns:**
+
+| Shape | Expression |
+|-------|-----------|
+| Sphere | `sqrt(x*x + y*y + z*z) - $r` |
+| Torus | `sqrt((sqrt(x*x+y*y)-$R)^2+z*z)-$r` |
+| Superellipsoid | `(abs(x/$a)^$n + abs(y/$b)^$n + abs(z/$c)^$n)^(1/$n) - 1.0` |
+| Sinusoidal | `z - sin(x) * cos(y)` |
+
+!!! warning "Formula airfoils are not clean SDFs"
+    A `softabs(y) - thickness(x)` NACA construction has a severely non-unit
+    interior gradient (`|grad|` ≈ 0 at the centerline), because `softabs`'s
+    derivative vanishes at `y=0`. It renders and extrudes fine, but **lofts
+    and smooth booleans amplify the artifact**. For a swept/varying wing use
+    the [CST wing geometry](https://torchcad.ideal.ethz.ch/aerodynamics/) instead of a formula airfoil.
+
+---
+
+### Neural Primitives
+
+Wrap externally-trained neural SDF networks as TorchCAD shapes. The model directory must contain `inference.py` implementing `load_model()` and `forward()`.
+
+#### neural3d / neural2d
+
+```yaml
+learned_shape:
+  type: neural3d
+  path: ./my_model      # REQUIRED: path to directory with inference.py
+  latent: $my_latent
+```
+
+Neural shapes can be combined with analytical shapes via CSG.
+
+**Performance tips (RTX 4090, B=64, res=64):**
+
+| Config | Speedup |
+|--------|---------|
+| FP32 eager | 1× baseline |
+| FP16 eager | ~2.4× |
+| FP16 + torch.compile | ~2.9× |
+
+Set `"precision": "fp16"` and `"compile": true` in your model's `METADATA`.
+
+**Interface contract.** The model directory's `inference.py` must define
+`METADATA` (name, `dim`, `bounds`, `conditioning`, optional `chunk_size` /
+`precision` / `compile`), `load_model(device) -> (model, METADATA)`, and
+`forward(model, points, conditioning) -> [B, N]` SDF. `forward` must **not**
+wrap itself in `torch.no_grad()` — gradients have to flow.
+
+**CSG note.** Neural shapes compose with analytical shapes via any CSG op, but
+a warning is emitted: neural SDFs may produce artifacts at boolean boundaries.
+Models trained with an Eikonal loss (`|grad| = 1`) behave best. Device is
+auto-selected: CUDA → MPS → CPU.
+
+---
+
+### Imported SDF Primitives
+
+Import real STEP/STL geometry as TorchCAD shapes. Baking is a one-time step.
+
+```bash
+torchcad import part.stp            # → part.stp.safetensors
+torchcad import part.stp -q fine    # higher precision
+```
+
+```yaml
+bracket:
+  type: imported_sdf_lookup
+  asset: ./bracket.safetensors     # REQUIRED: relative path
+
+placed:
+  type: translate
+  shape: bracket
+  offset: [10, 0, 0]
+```
+
+Supported formats: B-rep `.stp/.step/.igs/.iges/.brep` (via gmsh) and meshes `.stl/.obj/.ply/.off/.glb/.gltf/.3mf/.dae` (via trimesh). Requires `pip install -e '.[import]'`.
+
+`imported_sdf_lookup` is a lookup-table SDF (sparse grid + trilinear
+interpolation), **not** a neural net. It has **no placement parameters** —
+compose it with `translate` / `rotate` / `scale`, exactly like `neural3d`. The
+field is box-extended outside its baked bounding cube, so the SDF stays
+continuous with ~unit gradient far away, and it is differentiable w.r.t. query
+points. Add `learnable: true` to make the field tensors trainable.
+
+- **Quality:** `normal` (~90% of parts) or `-q fine` (~99.8%, larger/slower).
+- **Single solid only:** the source must be one watertight body with an
+  interior. Open/sheet bodies and multi-body assemblies are rejected with an
+  actionable error — split or cap them first.
+- **GUI:** the **Import** tab bakes interactively (source → output path →
+  Normal/Fine or **Advanced…**) with a live-ETA progress bar in a cancellable
+  subprocess. Baking is CPU-only (gmsh + point-cloud-utils); only the
+  reader/query side uses CUDA/MPS.
+
+---
+
+### Boolean Operations (CSG)
+
+All operands must share the same `batch_size`.
+
+#### union / intersection / difference
+
+```yaml
+combined:  { type: union,        shapes: [a, b] }
+clipped:   { type: intersection, shapes: [a, b] }
+hollow:    { type: difference,   shapes: [base, hole1, hole2] }
+```
+
+`difference`: first shape is the base; subsequent shapes are subtracted.
+
+#### Smooth booleans
+
+Smooth booleans create rounded blends via log-sum-exp (`blend_union` with `kind: exp`, `smooth_intersection`, `smooth_difference`). `k` is always a scalar Python float (not batched).
+
+| k value | Behavior |
+|---------|----------|
+| k = 5 | Very smooth, large blend |
+| k = 25 | Moderate blend |
+| k = 100 | Nearly hard boolean |
+
+```yaml
+blended:        { type: blend_union, kind: exp, shapes: [a, b], k: 25.0 }
+rounded_cube:   { type: smooth_intersection, shapes: [sphere, box], k: 25.0 }
+smooth_hollow:  { type: smooth_difference,   shapes: [base, hole], k: 25.0 }
+```
+
+The blend radius is roughly `1/k` in world units, so k is scale-dependent — for shapes ~1–2 units, `k = 10–50` is a good range.
+
+!!! warning "Coincident surfaces inflate under blend_union"
+    `blend_union` deposits material wherever child surfaces are *close*, not
+    only where they cross. Two children with (nearly) coincident surfaces —
+    e.g. mirrored half-bodies overlapping at the symmetry plane — inflate the
+    shared surface outward by `ln(m)/k` (m = coincident children), a raised
+    seam ridge. This is intrinsic to any smooth min. Use a hard `union` for
+    mirrored/overlapping halves; reserve `blend_union` for shapes that meet
+    transversally.
+
+#### blend_union kind cubic (compact blend)
+
+`kind: cubic` joins exactly two shapes with a blend of width `radius` (world units), as the cubic polynomial
+smooth min `min(a, b) - h³·radius/6`, `h = max(radius - |a - b|, 0)/radius`:
+
+```yaml
+filleted: { type: blend_union, kind: cubic, shapes: [base, boss], radius: 0.05 }
+```
+
+The blend is compact: where `|a - b| >= radius` the value is the hard min, so the faces away from the blend
+keep their exact surface (and their sharp edges). For taps, the blend strip (`|a - b| < radius`) is a face of
+its own (label `blend`, the blend node itself), and a child face is the surface only where
+`mine - other + radius < 0`. `kind: exp` has no such strip: margins through it raise an error.
+
+#### inverse
+
+Flip inside/outside by negating the SDF. Python API: `inverse(shape)`.
+
+---
+
+### Transform Operations
+
+#### translate
+
+```yaml
+moved:
+  type: translate
+  shape: base
+  offset: [2, 0, 0]     # REQUIRED: [x, y, z]
+```
+
+#### rotate
+
+Rotation around an axis through the origin. Angle in degrees.
+
+```yaml
+rotated:
+  type: rotate
+  shape: base
+  axis: z               # REQUIRED: 'x', 'y', or 'z'
+  angle: 45             # REQUIRED: degrees
+```
+
+#### mirror
+
+Reflect a shape across an axis-aligned plane. Returns the reflected copy only.
+
+```yaml
+reflected:
+  type: mirror
+  shape: half_part
+  plane: yz             # REQUIRED: 'xy', 'xz', or 'yz'
+  offset: 0             # Optional: plane offset from origin
+
+# Symmetric shape: merge original + reflection
+symmetric:
+  type: union
+  shapes: [half_part, reflected]
+```
+
+Mirror plane convention: `yz` reflects x → -x, `xz` reflects y → -y, `xy` reflects z → -z.
+
+**Note:** For half-planes with unbounded interiors (bezier halfplanes), use `intersection` not `union`.
+
+#### extrude
+
+Extrude a 2D shape along an axis.
+
+```yaml
+cylinder:
+  type: extrude
+  shape: base_circle
+  axis: z               # REQUIRED: 'x', 'y', or 'z'
+  min: 0                # REQUIRED
+  max: 2                # REQUIRED
+```
+
+Axis–plane correspondence: `z` ↔ `xy`, `y` ↔ `xz`, `x` ↔ `yz`.
+
+#### revolve
+
+Revolve a 2D profile around an axis.
+
+```yaml
+torus:
+  type: revolve
+  shape: profile        # REQUIRED: 2D shape offset from axis
+  axis: y               # REQUIRED
+  start_angle: 0        # REQUIRED
+  end_angle: 360        # REQUIRED
+```
+
+The 2D shape's plane must contain the axis letter (e.g., `axis: y` → `plane: xy` or `yz`).
+
+#### loft
+
+Loft between two 2D shapes along an axis with linear SDF blending.
+
+```yaml
+morph:
+  type: loft
+  shape_start: bottom
+  shape_end: top
+  axis: z
+  min: 0
+  max: 4
+  pos_start: [0, 0]      # Optional: 2D offset at start
+  pos_end: [0, 0]        # Optional: 2D offset at end
+  rotation_start: 0      # Optional: degrees
+  rotation_end: 0        # Optional: degrees
+  scale_start: 1.0       # Optional: scalar or [sx, sy]
+  scale_end: 1.0         # Optional: scalar or [sx, sy]
+```
+
+**Best practices:**
+- Use the **same shape** at both ends — only vary position/rotation/scale — for clean sweeps
+- Loft blends SDF values, not geometry; significant shape differences produce artifacts
+- Use clean SDFs (unit gradient); formula-based airfoils may have gradient issues
+
+Example: twisted beam (same shape, `rotation_end: 90`) is geometrically exact.
+
+#### shell
+
+Hollow out a solid shape into a thin shell. `mode` controls which boundary is preserved.
+
+```yaml
+hollow:
+  type: shell
+  shape: solid_box
+  thickness: 0.1        # REQUIRED: wall thickness
+  mode: inward          # Optional: 'inward' (default), 'outward', or 'symmetric'
+```
+
+| Mode | Outer boundary | Inner boundary | SDF |
+|------|----------------|----------------|-----|
+| `inward` | original (preserved) | offset in by `thickness` | `max(sdf, -sdf - thickness)` |
+| `outward` | offset out by `thickness` | original (preserved) | `max(sdf - thickness, -sdf)` |
+| `symmetric` | offset out by `thickness/2` | offset in by `thickness/2` | `abs(sdf) - thickness/2` |
+
+For an open shell (e.g. a box with the top removed), combine `shell` with a `difference` that cuts away part of the wall.
+
+---
+
+### Workplanes, Curves, and Bezier Surfaces
+
+Workplanes and curves live in their own **top-level `workplanes:` / `curves:`
+sections**, not under `shapes:`. The pipeline is workplane → curve →
+`bezier_halfplane` / `bezier_surface`: a curve carries a workplane, and the
+bezier shapes reference curves by name.
+
+#### Workplanes
+
+A `workplanes:` entry is a local 2D frame (origin + orthonormal `u`, `v`;
+`normal = u × v`), built from a base plane with optional offset and tilt.
+
+```yaml
+workplanes:
+  side_wp:
+    base: xz            # REQUIRED: 'xy', 'xz', or 'yz'
+    offset: 0.5         # Optional: shift along the normal (default 0)
+    rotate: 15          # Optional: tilt in degrees (default 0)
+    rotate_axis: x      # Required if rotate != 0; must be in-plane (not the normal)
+    color: green        # Optional: visualization color
+```
+
+#### Curves (cubic Bezier 2D)
+
+A `curves:` entry is a cubic Bezier from 4 control points `[u, v]`, positioned
+by a workplane (or a `plane:` shorthand that auto-creates one).
+
+```yaml
+curves:
+  side_profile:
+    control_points: [[-2, 0], [-1, 1.5], [1, 1.5], [2, 0]]  # 4 points
+    workplane: side_wp   # references a workplanes: entry
+    # plane: xz          # OR the shorthand (auto-creates a workplane)
+    color: blue
+```
+
+`P0` and `P3` lie on the curve; `P1`, `P2` set the tangents. Curves render with
+`visualize(..., show_curves=True)`; workplanes with `show_workplanes=True`.
+
+#### bezier_halfplane
+
+A curve-bounded half-space (infinite along the workplane normal). Looking along
+the curve from `P0` to `P3`, the **left** is inside (negative SDF), the **right**
+outside; beyond the endpoints the boundary continues as straight G1 tangent rays.
+
+```yaml
+shapes:
+  hp:
+    type: bezier_halfplane
+    curve: side_profile   # REQUIRED: a curves: entry
+    flip: false           # Optional: invert inside/outside
+    end_caps: square      # Optional: G1 tangent-ray extensions (default)
+```
+
+For a bounded shape, `intersection` it with a box (half-planes have unbounded
+interiors — see the mirror note above).
+
+#### bezier_surface
+
+A bicubic Bezier surface patch between two curves, with signed distance to the
+surface (tangent-plane distance, smooth even under coarse closest-point search).
+
+```yaml
+shapes:
+  surf:
+    type: bezier_surface
+    curve1: bottom_curve   # REQUIRED: v=0 boundary (a curves: entry)
+    curve2: top_curve      # REQUIRED: v=1 boundary
+    r1: 1.0                # REQUIRED: bulge on curve1 side (0=flat/ruled, 1=smooth)
+    r2: 1.0                # REQUIRED: bulge on curve2 side
+    flip: false            # Optional: invert sign convention
+```
+
+`r` controls interpolation across the curves: `r=0` is a ruled (flat) surface,
+`r=1` is a natural cubic (the standard smooth loft), `0<r<1` gives chined
+cross-sections (e.g. an SR-71 fuselage). The common pattern is a quarter-section
+plus two `mirror`s. This is the primary tool for smooth lofted surfaces —
+fuselages, fairings, wings.
+
+---
+
+### Cable Routing
+
+Constant-radius cables (wires, tubes, hoses) as cubic-Hermite splines turned into
+a chain of capsules. A cable is a normal SDF solid — it renders, meshes, and
+unions like any primitive. Three node types work together.
+
+#### cable_path
+
+A standalone cable through explicit knots. Interior tangents use Catmull-Rom;
+endpoint tangents default to the one-sided chord (or pass `start_tangent` /
+`end_tangent`). Read the tightest bend with `from torchcad.measure import min_bend_radius`.
+
+```yaml
+shapes:
+  wire:
+    type: cable_path
+    radius: 0.5
+    segments: 64            # optional (default 64)
+    points:
+      - [0.0, 0.0, 0.0]
+      - [5.0, 2.0, 0.0]
+      - [10.0, 0.0, 0.0]
+```
+
+#### add_port
+
+Attach a named **port** (a frame: origin + direction) to a shape. Ports are pure
+annotations — they leave the SDF unchanged and ride along as the shape is
+translated / rotated / mirrored / unioned. CSG ops namespace child ports (e.g.
+`union(motor, esc)` exposes `motor.power_out` / `esc.power_in`).
+
+```yaml
+  motor:
+    type: add_port
+    shape: motor_body
+    name: power_out
+    origin: [1.0, 0.0, 0.0]
+    direction: [1.0, 0.0, 0.0]
+```
+
+#### cable
+
+Route a cable between two ports referenced as `<node>.<datum>` (split on the
+**first** `.`). Endpoint tangents clamp to the port directions, so a port's
+`direction` is the cable's **flow direction** through that end. Optional `via`
+knots shape the route; `min_bend_radius_warn` warns on a tight bend. Measure
+clearance with `from torchcad.measure import min_clearance` (CLI:
+`torchcad measure min-clearance <yaml> <cable_node> <obstacle_node>`).
+
+```yaml
+  wire_1:
+    type: cable
+    start: assembly.motor.power_out
+    end: assembly.esc.power_in
+    via: [[5.0, 2.0, 0.0]]   # optional intermediate knots
+    radius: 0.5
+```
+
+See `examples/core/yaml/cable_path.yaml`, `add_port.yaml`, `cable_routed.yaml`.
+
+---
+
+### Parameter Modes
+
+TorchCAD supports three ways to specify numeric parameters:
+
+| Mode | Syntax | Example |
+|------|--------|---------|
+| **Literal** | scalar or list | `radius: 1.0`, `center: [0, 0, 0]` |
+| **Param ref** | `$name` | `radius: $r` |
+| **Expression** | string | `radius: "$r * 2.0"`, `min: [0, "-$a", 0]` |
+
+An expression is a plain YAML string. There is no `{expr: ...}` form. Quote
+strings that start with `-` or contain `:`. Expressions support `+`, `-`, `*`, `/`, `^` (power), unary minus, parentheses,
+and `$param` references. Functions: `sin`, `cos`, `tan` (**degrees**), `sqrt`,
+`abs`; the constant `pi`. Expressions work in shape fields, curve control points,
+and workplane offsets, and dispatch to `torch` under batched `with_params()`.
+
+Every param declared in `params:` or `constants:` must be referenced somewhere
+(a shape, curve, or workplane); an unused param raises `ValueError`.
+
+---
+
+### Bindings
+
+Pack multiple parameters into a single `[B, K]` tensor — handy for optimization
+loops or VAE latent spaces. A `bindings:` section maps tensor slots to params
+(with defaults) and can derive more:
+
+```yaml
+bindings:
+  box_ctrl:
+    shape: [B, 3]
+    map:
+      0: {width: 2.0}     # slot 0 -> $width
+      1: {height: 1.5}
+      2: {depth: 1.0}
+    derived:
+      half_width: "$width / 2"
+```
+
+```python
+ctrl = torch.tensor([[3.0, 2.0, 1.0], [4.0, 2.5, 2.0]])  # [2, 3]
+prog2 = prog.with_bindings(
+    box_ctrl=ctrl
+)  # unpacks, evaluates derived, then with_params()
+```
+
+---
+
+### Assembly
+
+Compose multiple YAML files into one program via a top-level `import:` section.
+Each component is a sub-program whose exported shapes become available under a
+namespace (dot notation).
+
+```yaml
+import:
+  fus: fuselage.yaml                              # short form
+  wing: {file: wing.yaml, params: {chord: 1.5}}   # long form: override sub-file params
+
+shapes:
+  moved_wing: {type: translate, shape: wing.main, offset: [0, 2, 0]}
+  combo:      {type: union, shapes: [fus.shell, moved_wing]}
+
+output:                    # string, list, or dict (clean export names)
+  fuselage: fus.shell
+  wing: wing.main
+```
+
+- Only shapes in a sub-file's `output:` are visible; internals are encapsulated.
+- The assembly's own `bounds:` governs meshing; sub-file bounds are ignored on import.
+- Namespaced overrides work in Python: `prog.with_params(**{"wing.chord": 1.2})`
+  and `prog.with_bindings(**{"wing.ctrl": tensor})`.
+
+---
+
+### Structural Properties
+
+Compute physical properties of meshes:
+
+```python
+prog = CADProgram.load_from_yaml("part.yaml")
+result = prog.mesh(mesher="sparse-dmc")
+
+area = prog.compute_surface_area(result)
+volume = prog.compute_volume(result)
+centroid = prog.compute_centroid(result)
+inertia = prog.compute_moment_of_inertia(result)
+watertight = prog.is_watertight(result)
+```
+
+All return differentiable tensors for batched programs.
+
+---
+
+### Overlap Volume
+
+Measure the intersection volume between two named shapes (declared as top-level
+`output:` entries). Uses a Lipschitz-1 hierarchical estimator with a fast AABB
+path for axis-aligned boxes.
+
+```python
+result = prog.overlap_volume("body_a", "body_b", base_res=8, levels=5)
+result.volume  # [B] sigmoid-weighted overlap volume (differentiable)
+result.uncertainty  # [B] guaranteed absolute error bound: |V_true - V| <= uncertainty
+```
+
+Effective resolution is `base_res × 2^(levels-1)`; `base_res=8, levels=5` gives
+~1% error and is fast, `levels=6` gives sub-percent. `uncertainty` is the total
+volume of still-mixed cells at the finest level, decreases monotonically with
+`levels`, and is 0 on the exact AABB path. Differentiable via sigmoid weighting
+(`epsilon` sets sharpness, default 0.01).
+
+### Intersection Min Point
+
+Find the **deepest point of the intersection** of two shapes by minimizing
+`max(SDF_A, SDF_B)`. Returns a point plus a signed scalar that is both an overlap
+detector and a clearance/penetration metric — much cheaper than the grid overlap
+estimator, and it keeps a nonzero gradient even when the shapes are clear.
+
+```python
+ip = prog.intersection_min("sphere_a", "sphere_b")
+ip.point  # [B, 3] the located x*
+ip.value  # [B] < 0 => overlap (penetration depth); > 0 => clear (~half the gap)
+ip.converged  # [B] bool
+```
+
+Solved with parallel damped-Newton (Levenberg-Marquardt) restarts over a
+`grid_size**3` grid (default 27). `value` is differentiable via the envelope
+theorem, so it works as a soft contact penalty (`clamp(-value, min=0)` for the
+overlap regime).
+
+#### intersection_min_along_path
+
+Deprecated: use an interference entry with `path:` (constraint docs, "Swept interference"). Its Residual gives the
+deepest point and its path time.
+
+Worst-case overlap between a static shape and another swept along a named `paths:`
+trajectory in `t ∈ [0, 1]`. Same semantics one dimension higher — returns `point`,
+worst-case `t`, and signed `value` (negative ⟹ collides somewhere along the
+sweep). Useful for collision-free path planning and removal-clearance checks.
+
+```python
+ip = prog.intersection_min_along_path("static_obstacle", "moving_body", "sweep")
+ip.point, ip.t, ip.value
+```
+
+### Structural Section Properties
+
+Cross-section properties (area, centroid, moments of inertia, radii of gyration,
+optional torsion constant) at slice planes through a 3D shape, via an adaptive 2D
+quadtree.
+
+```python
+props = prog.structural_properties(axis="y", stations=[0.0, 1.0, -1.0])
+props.A, props.I_uu, props.I_vv, props.u_cg, props.v_cg  # each [B, S]
+```
+
+All fields are `[B, S]` (S = number of stations). A, I, and Q are differentiable;
+`J` (torsion, `compute_torsion=True`) solves a Prandtl PDE and is **not**
+differentiable. Effective resolution `base_res × 2^(levels-1)`.
+
+### Isocontour Extraction
+
+2D contour polylines at slice planes, each vertex carrying an outward normal and
+arc-length quadrature weight — ready for surface-integral loads.
+
+```python
+contours = prog.isocontour(plane="xz", stations=[0.0, 0.5, 1.0], normal_mode="in_plane")
+r = contours[0]
+r.polylines[0][0]  # [K, 2] closed polyline (batch 0, contour 0)
+r.normals[0][0]  # [K, 2] ('in_plane') or [K, 3] ('3d')
+r.weights[0][0]  # [K] arc-length weights (sum to the perimeter)
+```
+
+### Volume Meshes
+
+`volume_mesh` turns a program into a tet mesh for FEM. It uses isosurface stuffing (Labelle and Shewchuk 2007): a regular BCC lattice, sampled near the surface with the sparse-dmc octree, then cut at the zero set. It needs only field queries, so every shape type works.
+
+```python
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+mesh = prog.volume_mesh(spacing=0.1)  # VolumeMeshResult, or a dict per body
+nodes, tets = (
+    mesh.nodes[0],
+    mesh.tets[0],
+)  # [N, 3] float32, [M, 4] int64, positive orientation
+```
+
+```bash
+torchcad volume-mesh examples/core/yaml/sphere.yaml sphere.vtu --spacing 0.1
+```
+
+The CLI writes VTU (needs pyvista) and prints the node and tet counts and the dihedral angle range. Multi-body programs write one file per body.
+
+**Spacing and alignment.** `spacing` is the lattice spacing, about the tet edge length. The lattice planes lie at `bounds min + k * spacing`. A flat face that lies on such a plane is meshed exactly. Other flat faces and all sharp edges are cut at scale `spacing`, so edges come out slightly chamfered. To mesh a 5 mm plate exactly, put its faces at multiples of the spacing from the bounds minimum, for example z bounds starting at -5 with spacing 2.5.
+
+**Quality.** Interior tets are identical BCC tets (dihedral angles 60 and 90 deg). Only the tets that touch the surface are cut. Dihedral angles stay between about 10 and 165 deg, and the boundary nodes lie on the zero set.
+
+**Gradients.** If a parameter has `requires_grad`, the surface nodes carry grad to it. Interior nodes are fixed lattice points. A metric of the mesh then backpropagates to the parameters with no extra code:
+
+```python
+radius = torch.tensor([[1.0]], requires_grad=True)
+mesh = prog.with_params(radius=radius).volume_mesh(spacing=0.1)
+metric(mesh.nodes[0], mesh.tets[0]).backward()  # radius.grad
+```
+
+Each surface node gets the normal velocity of the zero set, from one extra field evaluation and one gradient call on the surface nodes. On smooth surfaces this converges as O(`spacing`^2) (sphere dV/dr: 0.7, 0.17, 0.04 % error at 16, 32, 64 cells). At sharp edges a node gets the velocity of one face only, so the gradient is too small by O(`spacing`) (box dV/da: about 18, 9, 4, 2 % at 16 to 128 cells).
+
+**Batches and devices.** All batch elements share one lattice, the union of their narrow bands, and each field call returns all B rows. Each element still gets its own mesh, the same as if it were meshed alone. On MPS the field runs on MPS and the integer steps run on the CPU, because MPS sorts large int64 keys wrongly.
+
+**Memory.** The meshers, the shape velocity and the interference rows call the field in chunks that fit the free memory of the device (`torchcad/utils/memory.py`). A first small chunk measures the memory per point, and the free memory (CUDA, MPS, or the RAM under a SLURM limit) sets the chunk size. A call that fits runs in one piece. On CUDA and MPS an out-of-memory error halves the chunk and runs it again. On the CPU the OS often kills the process instead of raising, so there the budget is the only protection. On MPS a chunk also keeps each tensor below 2 GiB, because MPS aborts on one tensor above 4 GiB.
+
+**Limits.**
+- Features thinner than about `spacing` break up.
+- The mesh is uniform. Large solid parts get many interior tets.
+- At sharp edges the gradient is too small by O(`spacing`). See Gradients.
+- If the shape reaches the lattice box, a warning names the box. Widen the bounds.
+
+### 2D Rasterization
+
+`rasterize_2d` samples the SDF on a regular grid at a slice plane and returns
+differentiable soft-sigmoid occupancy — footprints, cross-sections, or images for
+image-based surrogates.
+
+```python
+result = prog.rasterize_2d(plane="xy", offset=0.0, resolution=(128, 128), epsilon=0.01)
+result.occupancy  # [B, H, W] ~1 inside, ~0 outside
+result.sdf  # [B, H, W] raw signed distance
+```
+
+The free function `torchcad.measure.rasterize.rasterize_2d(shape, ..., extents=...)`
+requires explicit `extents`; pass `name=` to select a body in a multi-body program.
+
+### SDF Slice Plane (visualization)
+
+`prog.visualize(sdf_slice='xy')` adds a draggable axis-aligned plane showing the
+SDF field as an `RdBu_r` heatmap with isolines and a bold zero contour. Works with
+or without a mesh; slice resolution is `5 × bounds.resolution` (2D, so far cheaper
+than meshing). `batch_idx` selects the batch element; multi-body programs slice
+the first output body.
+
+---
+
+### Boundary Clipping Warning
+
+When meshing, TorchCAD checks the 6 boundary faces of the volume; if any SDF
+values there are negative (inside the shape), it warns that the mesh is truncated:
+
+```
+UserWarning: Shape extends beyond mesh bounds. Clipped faces: x_max, z_min.
+```
+
+Fix by widening the corresponding `bounds:` in the YAML. The check runs on both
+backends and costs O(res^2) per face (negligible next to the O(res^3) grid).
+
+---
+
+### 2D Shape Validation
+
+TorchCAD enforces strict rules to prevent invalid operations on 2D shapes:
+
+| Operation | Rule |
+|-----------|------|
+| `rotate(2D, axis)` | Axis must be perpendicular to plane |
+| `translate(2D, offset)` | Offset must be in-plane (no out-of-plane component) |
+| `union/intersection/difference` | All 2D shapes must be in the same plane |
+| `revolve(2D, axis)` | Plane must contain the axis letter |
+
+---
+
+### See Also
+
+- [Batching Reference](https://torchcad.ideal.ethz.ch/batching/) — `[B, K]` tensor format details
+- [Aerodynamics](https://torchcad.ideal.ethz.ch/aerodynamics/) — CST wing geometry and solvers
+- [Mass Properties](https://torchcad.ideal.ethz.ch/mass_properties/) — density/material/overrides, CG, inertia
+
+## Batching Reference: https://torchcad.ideal.ethz.ch/batching/
+
+How [B, K] tensor parameters work across TorchCAD operations.
+
+TorchCAD enforces **strict tensor format** for all parameters. This enables batched evaluation of B design variants in a single forward pass — critical for optimization and parameter sweeps.
+
+### Strict Batching Rules
+
+1. **All parameters must be `[B, K]` tensors** — B = batch size, K = vector dimension
+2. **No auto-conversion** — Python floats/lists raise `TypeError` in the Python API
+3. **No broadcasting** — all batch sizes must match exactly
+4. **YAML does auto-convert** — the YAML loader converts scalars/lists using `batch_size` from bounds
+
+#### Two entry paths
+
+| Path | Conversion | Validation |
+|------|------------|------------|
+| **YAML** | Auto-converts Python types to `[B, K]` tensors | `batch_size` REQUIRED in bounds |
+| **Python API** | No conversion — tensors required | Strict `[B, K]` shape validation |
+
+---
+
+### YAML Batch Size
+
+**REQUIRED**: every YAML file must specify `batch_size` in the bounds section:
+
+```yaml
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1     # REQUIRED
+```
+
+The YAML loader converts all numeric parameters to `[batch_size, K]` tensors automatically.
+
+---
+
+### Quick Reference
+
+| Operation | Batched Parameters | Notes |
+|-----------|-------------------|-------|
+| `sphere()` | `radius`, `center` | All params `[B, K]` |
+| `box()` | `size`, `center` | All params `[B, K]` |
+| `circle()` | `radius`, `center` | All params `[B, K]` |
+| `rectangle()` | `size`, `center` | All params `[B, K]` |
+| `translate()` | `offset` | Must match shape.batch_size |
+| `rotate()` | `angle` | `[B, 1]`, must match shape.batch_size |
+| `mirror()` | `offset` | `[B, 1]`, must match shape.batch_size |
+| `extrude()` | `min`, `max` | Must match shape.batch_size |
+| `revolve()` | `start_angle`, `end_angle` | Scalar only: `[1, 1]` (batched angles raise `NotImplementedError`) |
+| `union/intersection/difference` | — | All shapes must share batch_size |
+| `blend_union/intersection/difference` | `k` | **Always scalar Python float** |
+
+---
+
+### Python API Examples
+
+#### Primitives
+
+```python
+import torch
+from torchcad.stdlib import sphere
+
+# Single shape
+s = sphere(
+    radius=torch.tensor([[1.0]]),  # [1, 1]
+    center=torch.tensor([[0.0, 0.0, 0.0]]),  # [1, 3]
+)
+
+# Batched: 5 spheres with different radii
+radii = torch.linspace(0.5, 1.5, 5).unsqueeze(1)  # [5, 1]
+centers = torch.zeros(5, 3)  # [5, 3]
+s_batch = sphere(radius=radii, center=centers)  # batch_size == 5
+```
+
+#### Transforms
+
+```python
+from torchcad.stdlib import sphere, translate, rotate
+
+s = sphere(radius=torch.tensor([[1.0]]), center=torch.zeros(1, 3))
+
+# Translate — offset must match batch_size
+moved = translate(s, offset=torch.tensor([[2.0, 0.0, 0.0]]))
+
+# Rotate — angle is [B, 1] and must match the shape's batch_size
+rotated = rotate(s, axis="z", angle=torch.tensor([[45.0]]))
+
+# Batched rotate — one shape batch, one angle per element
+s5 = sphere(radius=torch.ones(5, 1), center=torch.zeros(5, 3))
+angles = torch.linspace(0, 90, 5).unsqueeze(1)  # [5, 1]
+rotated5 = rotate(s5, axis="z", angle=angles)
+```
+
+`mirror(offset=...)` follows the same rule — `[B, 1]`, matching the shape's
+batch size. Only `revolve` is genuinely scalar: batched `start_angle`/`end_angle`
+raise `NotImplementedError`.
+
+#### Boolean Operations
+
+```python
+from torchcad.stdlib import sphere, union, blend_union
+
+s1 = sphere(radius=torch.tensor([[1.0]]), center=torch.zeros(1, 3))
+s2 = sphere(radius=torch.tensor([[1.0]]), center=torch.tensor([[2.0, 0.0, 0.0]]))
+
+combined = union(s1, s2)
+
+# Smooth union — k is Python float, NOT tensor
+blended = blend_union(s1, s2, kind="exp", k=0.5)
+```
+
+#### with_params()
+
+Override YAML params with batched tensors:
+
+```python
+from torchcad import CADProgram
+import torch
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+
+radii = torch.linspace(0.5, 1.5, 10).unsqueeze(1)  # [10, 1]
+prog_batch = prog.with_params(radius=radii)  # batch_size == 10
+
+results = prog_batch.mesh(mesher="sparse-dmc")  # list of 10 MeshResult
+```
+
+---
+
+### Mesh Metrics with Batching
+
+All mesh metrics support batched programs and multi-body assemblies:
+
+| Method | Single body | Batched | Multi-body |
+|--------|-------------|---------|------------|
+| `compute_surface_area()` | `Tensor` | `Tensor[B]` | `Dict[str, Tensor]` |
+| `compute_surface_area(return_flux=True)` | `(Tensor, Tensor)` | `(Tensor[B], Tensor[B])` | `(Dict, Dict)` |
+| `is_watertight()` | `bool` | `List[bool]` | `Dict[str, bool]` |
+
+`return_flux=True` additionally returns a normal-flux loss — a differentiable
+watertightness proxy, unlike the discrete `is_watertight()` boolean:
+
+```python
+areas, fluxes = prog_batch.compute_surface_area(meshes, return_flux=True)
+# areas.shape == (B,), fluxes.shape == (B,)
+```
+
+---
+
+### Error Messages
+
+```
+TypeError: radius must be a Tensor with shape [B, 1], got float.
+Use torch.tensor([[value]]) for scalars.
+
+ValueError: radius must be [B, 1] format, got shape [3].
+
+ValueError: Batch size mismatch: radius=1, center=5.
+All parameters must have the same batch size. No broadcasting is performed.
+
+ValueError: Missing required 'batch_size' in bounds section.
+```
+
+---
+
+### Core Utilities
+
+```python
+from torchcad.utils import validate_tensor, get_batch_size
+
+# validate_tensor — checks shape, raises TypeError/ValueError
+radius = validate_tensor(torch.tensor([[1.0]]), vec_size=1, name="radius")
+
+# get_batch_size — strict match across all tensors/shapes
+batch = get_batch_size(t1, t2, names=["radius", "center"])
+```
+
+`tensorify_shape_def()` (in `torchcad/utils/`) is the **only** place
+auto-conversion happens — it converts a YAML shape definition's scalars/lists
+to `[batch_size, K]` tensors. The YAML loader calls it; the Python API never
+does.
+
+```python
+from torchcad.utils import tensorify_shape_def
+
+shape_def = {"type": "sphere", "radius": 1.0, "center": [0, 0, 0]}
+tensorified = tensorify_shape_def(shape_def, batch_size=5)
+# tensorified["radius"].shape == [5, 1], tensorified["center"].shape == [5, 3]
+```
+
+## Compiled Evaluation: https://torchcad.ideal.ethz.ch/compiler/
+
+How CADProgram evaluation compiles to fused kernels, when it falls back to eager, and named taps.
+
+`CADProgram(points)` compiles the program to one fused kernel per device and runs that kernel.
+Field values and gradients (to points and to params) match eager TorchCAD bit for bit where
+practical; the known small differences are listed in the tests (`tests/compiler/`).
+
+### How it works
+
+1. **Trace.** The eager program runs once under an op recorder (`frontend/record.py`, the graph
+   `make_fx` would give, much cheaper). Numeric params
+   (numbers, flat lists of numbers, float `[B, K]` tensors) are inputs of the trace.
+2. **Lower.** Every aten op becomes scalar instructions of a *tape* (one value per point and design).
+3. **Passes.** Merge equal instructions and move param-only values into a per-design prologue.
+   While lowering, `loop_detect` rolls repeated loop items (loops over cable segments) into one loop,
+   and marked fixed-count solver iterations (`fixed_iterations`) become one `iterate` instruction.
+   There is no search for repeats in finished tapes.
+4. **Emit and compile.** CUDA C++ through NVRTC. CUDA is the only compiled backend: CPU and MPS run eager TorchCAD.
+5. **Run.** The kernel is a torch custom op (`torch.ops.torchcad_compiler.eval`) with autograd:
+   backward and double backward (`create_graph=True`) run compiled kernels too.
+
+Params never trigger a recompile: `with_params(...)`, `with_bindings(...)` and tensors with
+`requires_grad` reuse the kernel. Only a new *tree* compiles again: a changed non-numeric param
+(an axis name, a nested list), or other imported sub-programs.
+
+```python
+prog = CADProgram.load_from_yaml("part.yaml", device="cuda")
+radius = torch.tensor([[1.0], [1.2]], device="cuda", requires_grad=True)
+sdf = prog.with_params(radius=radius)(points)  # [2, N], compiled
+sdf.square().mean().backward()  # compiled backward kernel
+```
+
+Param checks (for example "radius must be positive") run in the kernel. They do not wait for the
+GPU: a failed check raises the eager error at the **next** call.
+
+### Templates and `prog.compile()` (CUDA)
+
+On CUDA a new program tree first evaluates through per-primitive templates: each costly leaf (a bezier
+surface, a CST airfoil or wing, ...: forward cost at least `templates.registry.INLINE_MAX_COST`) is compiled
+once per process as a device function, and a tree only compiles a small glue kernel (CSG operations,
+transforms, cheap leaves) that calls them. A new tree or a YAML edit is then evaluated after about a second.
+
+`prog.compile()` builds the fused kernel of the tree (one kernel, everything inlined: the same tape as the
+glue with no leaf called) and swaps it in; it runs faster, especially gradients. It blocks; with
+`prog.compile(background=True)` it returns a thread at once and calls switch to the fused kernel when it is
+ready. A changed tree starts on templates again until `compile()` is called for it.
+
+```python
+prog = CADProgram.load_from_yaml("part.yaml", device="cuda")
+sdf = prog(points)  # templates: short compile
+prog.compile(background=True)  # fused kernel builds meanwhile
+```
+
+Templates give the fused kernel's field bits and param gradients; point gradients can differ by an ulp
+where several leaves read the same transformed points. A leaf's tensors that do not depend on the params
+are baked into its template (as in the fused tape), so leaves with other constants get their own template.
+
+### Compile time
+
+The first call of a new tree traces, lowers and compiles; later calls reuse the kernels. What keeps it short:
+
+- Fixed-count solver loops written with `torchcad.utils.iteration.fixed_iterations` (the Newton
+  solves of `bezier_surface` and CST) are traced as one step and become one `iterate` instruction.
+  Eager TorchCAD runs the same plain Python loop as before. An unmarked Python loop is unrolled on
+  the tape (the earlier re-roll search over finished tapes is removed).
+  **The step must do the same ops every time.** The compiler records one step and repeats it, and
+  Python branches are not recorded: an early stop (`if residual < tol: return t`) or a branch on the
+  step number runs the branch of the traced step in every compiled step. The compiled field then
+  differs from eager with no error. Write a converged step as a no-op with tensor ops
+  (`torch.where`), not as an `if`.
+- Each distinct iterate body is one `noinline` function in the kernel source (constants are
+  arguments), so NVRTC compiles it once. Loop bodies (min over items) stay inline: a call per item
+  costs runtime.
+- A named node that several bodies call at the same points is traced once (each body's own tape
+  is unchanged, so are its gradients).
+- No Python garbage collection while tracing and building tapes.
+
+There is no on-disk cache for CUDA kernels: an edited tree compiles from scratch.
+
+### Registers
+
+Big trees need many registers per thread; above 255 the kernel spills to local memory. Two rules
+keep the CUDA forward kernel (`prog(points)`) small, and both keep every bit:
+
+- **Order.** Before codegen the forward tape is reordered so that each value comes right before its
+  first use (`torchcad/compiler/schedule.py`, a depth-first walk from the outputs). Ops are pure, and
+  the kernel compiles with `--fmad=false`, so the order does not change any value.
+- **Register cap.** If the reordered tape still keeps more than 128 values live at once
+  (`schedule.max_live`), the kernel gets `__maxnreg__(128)`: two blocks of 256 threads per SM
+  instead of one, at the cost of some spills. Smaller kernels keep the compiler's choice (a cap that
+  does not bind made a small kernel slower).
+
+Measured on an RTX 4090, 1M points, warm forward: lidar_module -22% (157 -> 61 registers),
+bwb_analytical and stingray_uav -25% (capped), bezier_pods unchanged. Compile time is unchanged
+(the reorder costs < 60 ms in a compile thread).
+
+Not applied to the backward kernels: their reverse part needs most forward values anyway, the
+reorder made them slower, and no single register cap was faster for all fixtures.
+
+### Backend switch and fallback
+
+| How | Effect |
+|---|---|
+| `prog(points)` | compiled on CUDA, eager on the CPU and MPS (default) |
+| `prog(points, backend="eager")` / `backend="compiled"` | eager / compiled for this call (compiled on CUDA only: on the CPU and MPS it runs eager with one warning) |
+| `TORCHCAD_BACKEND=eager` / `compiled` | eager / compiled for the whole process (tests, debugging; compiled on CUDA only) |
+
+Why there is no compiled CPU or Metal backend, and the other defaults with the reason for each: see the defaults table in
+[Compiler Freeze Decisions](https://torchcad.ideal.ethz.ch/compiler_decisions/#defaults).
+
+If a program cannot be compiled, the **whole program** runs eager and one warning names the reason
+(once per reason). Typical reasons: an aten op without a lowering rule, points of shape `[B, N, 3]`,
+an unsupported dtype, a device other than CUDA (`backend="compiled"` on the CPU or MPS), or a missing
+toolchain: NVRTC needs CUDA headers. They are found in `CUDA_HOME` or in the installed nvidia pip packages
+(`nvidia/cu13`, `nvidia/cuda_runtime`).
+
+`prog.compile(strict=True)` turns the fallback off for this program and its `with_params` copies:
+`compile()` and every later call that would run eager raise a `RuntimeError` with the reason.
+`backend="eager"` still runs eager.
+
+In the process, each compile cache (kernels, part kernels, template modules, octree programs and their learned
+pruning state) keeps at most `TORCHCAD_COMPILE_CACHE_SIZE` entries (default 512, `0`: no cap) and drops the least
+recently used one beyond that (`torchcad/compiler/cache_limits.py`); a dropped entry compiles again when needed.
+Only these kernel and compile objects are capped. Other per-tree state is not: traced tapes, `torch_ops` kernel
+handles and the compile entries kept on each program (`prog._compiled`) grow with the number of trees.
+
+Eager TorchCAD stays the reference and the place to prototype new primitives. A new primitive
+compiles if its aten ops have lowering rules (`torchcad/compiler/frontend/`); otherwise its
+programs fall back to eager until a rule is added.
+
+### What runs compiled
+
+| Call | Field evaluation |
+|---|---|
+| `prog(points)`, `prog.taps(points, names)` | compiled |
+| `prog.mesh(...)` (octree, the default mesher) | compiled: one indexed field for every body and design ([Octree Mesher](https://torchcad.ideal.ethz.ch/octree_mesher/)) |
+| `prog.mesh(mesher="sparse-dmc")`, `prog.volume_mesh(...)`, `prog.point_cloud(...)` | compiled, one kernel per body |
+| `compute_volume`, `compute_surface_area`, `is_watertight` | no field calls: they measure the mesh they get |
+| `prog.point_cloud(...)` with batch size B > 1 | eager (each design is queried at its own points) |
+| sparse-dmc mesh vertex gradients (params with `requires_grad`) with batch size B > 1 | eager (each design is queried at its own vertices); octree: compiled |
+| `prog.mass_properties(...)` | eager (meshes each massive part in its local frame, not the bodies) |
+| `prog.visualize(sdf_slice=...)` | eager |
+| `torchcad.measure` functions (`sdf_overlap_volume`, `min_clearance`, ...) | eager: they take `Shape`s, often at `[B, N, 3]` points |
+
+The mesh methods take `backend="compiled" | "eager"` (as `prog(points, backend=...)`; the mesher is `mesher=`;
+`field_backend=` is the old, deprecated name) (default: `TORCHCAD_BACKEND`, else
+compiled on CUDA, eager on the CPU and MPS). Meshes from the compiled field
+equal the eager meshes up to the field's rounding differences (tests: `tests/compiler/test_mesh.py`).
+
+### Known differences to eager
+
+- Params given as Python numbers: eager evaluates derived YAML expressions (`"180 + $cant"`) in
+  float64 Python math; the kernel computes them in the point dtype (as eager does with tensor params).
+  Fields can differ by about 1 ulp of the param (lidar_module, fp32: at most 1.8e-5). Accepted.
+- `bezier_surface` in float32: eager's own bmm order depends on the number of points (cuBLAS picks
+  another kernel), and the surface solve amplifies it where it has not converged. Parity, not bits.
+- Gradients to params are sums over points in another order than eager autograd: parity, not bits.
+- Param checks raise at the next call (see above).
+- The trace runs the program on `N_TRACE` = 4099 points. A program whose Python code branches on the
+  number of query points (`points.shape[0]`) is compiled with the branch of 4099 points for every N:
+  program behavior must not depend on the number of points.
+
+### Named taps
+
+A tap is the value that a named node returns to its parent, per point and design:
+
+```python
+taps = prog.taps(points, ["lobes", "part/body/hole"])  # {name: [B, N]}, differentiable
+```
+
+Names are node paths (`body/child/leaf`) or YAML names used by exactly one call. Each tap set
+compiles its own kernel from one shared trace. `torchcad.compiler.margin` and `burial` compute
+face margins from child taps (`margin_taps` lists the taps a face needs).
+
+### Lower-level API
+
+`torchcad.compiler.compile(prog, device, dtype, taps=None)` returns a function
+`fn(points [N, 3], **params [B, K]) -> {body: [B, N]}` (with taps also `"taps": [n_taps, B, N]`).
+
+## Octree Mesher: https://torchcad.ideal.ethz.ch/octree_mesher/
+
+Batched sparse-octree mesher with a DMC and a DC surface, Hermite-plane vertex gradients, CUDA kernels.
+
+`prog.mesh()` uses this mesher by default (`mesher="octree"`, `surface="dc"`); `surface="dmc"`
+gives sparse-dmc's mesh, `mesher="sparse-dmc"` the old mesher.
+
+> **Changed default (PR #46):** `prog.mesh()`, `sdf_to_mesh()` and `Shape.get_mesh()` without a
+> `mesher=` argument used sparse-dmc before and now use the octree DC surface. DC vertices differ from
+> sparse-dmc's. Pass `mesher="sparse-dmc"` (or `surface="dmc"` for the same mesh) to keep the old result. It meshes **every selected body and
+every design in one call**. `sdf_to_mesh(fn, ..., mesher="octree", surface=...)` meshes a plain SDF callable.
+`backend="compiled" | "eager"` selects the field evaluation, as in `prog(points, backend=...)`. The old
+names (`backend=` for the mesher, `field_backend=` for the field) still work for one release and warn
+(`DeprecationWarning`). `surface=` is an octree option and `timer=` is a
+sparse-dmc option: giving one to a mesher that does not use it raises a `ValueError`.
+
+```python
+meshes = prog.mesh(mesher="octree", surface="dc", resolution=512)  # {body: MeshResult}
+```
+
+### Terms
+
+- **slot**: one surface to mesh, a (body, design) pair. Slots are design-major.
+- **cell**: a cube of the octree. **bipolar edge**: a finest-cell edge whose ends have different signs.
+- **Hermite data**: per bipolar edge, the crossing point and the unit normal (exact field gradient).
+
+### Stages
+
+Same stages in the torch reference (`torchcad/octree/reference.py`, any device) and the CUDA
+pipeline (`torchcad/octree/cuda/`):
+
+1. **Refine**: start at 16^3 cells per slot. Keep a cell if |f(centre)| <= L * half diagonal
+   (L per slot, starting at 1.1). Children of kept cells go to the next level, down to the target
+   resolution. **L is self-correcting (a heuristic, not a bound):** CST, bezier and smooth fields
+   are not 1-Lipschitz (bwb_cst: |grad f| up to 3.4 at the surface), and a too small L prunes
+   surface cells (holes). After a run, a slot whose largest |grad f| at its crossings exceeds its L
+   gets L = 2 * that value and the run is repeated; the raised L is remembered per program and
+   grid (a design loop pays the extra run once). Bodies with a sound enclosure (compiler/bounds)
+   prune with it instead.
+   - **Hole check**: a bipolar edge of the finest cells whose 4 cells are inside the grid but not
+     all kept marks a hole (`Extraction.missing`, counted in the quad stage). A slot with holes is
+     redone more safely (region factor * 2, else L * 2). It finds every partly pruned
+     surface; a surface part pruned completely (no kept cell touches it) is not found.
+   - **Region L** (default on, `api.REGION_RES = 32`, `api.REGION_FACTOR = 1.5`, CUDA;
+     `REGION_RES = 0` turns it off): one global L per slot is set by its steepest
+     crossing (bwb_cst: 3.4 at a few trailing-edge crossings, 1.0 at the median), so the kept band
+     is wide everywhere. With REGION_RES = R, after a run each region of an R^3 grid gets
+     L = 1.5 * the largest |grad f| at the crossings in it and its 26 neighbours (at least 1.1,
+     at most the slot L; regions with no crossing nearby keep the slot L), and later runs use it at
+     levels >= R. Self-correcting: a crossing steeper than its region L rebuilds the table and
+     redoes the slot; holes double the slot's region factor and redo it.
+2. **Corners**: unique corners of the finest cells, one field value each. Dedupe by an open-addressing
+   hash table of int64 keys (size: power of 2 >= 2 x corner capacity); only the unique keys are sorted,
+   so the corner order is the same as a sort of all 8 x cells keys, at a fraction of the memory
+   (lidar 512, 4 designs: peak 19.4 -> 5.8 GB).
+3. **Cases**: 8 sign bits per cell (f <= 0 is inside), C16/C19 ambiguity fix as in sparse-dmc.
+4. **Edges**: unique bipolar edges, id = lower corner * 3 + axis.
+5. **Hermite**: crossing by linear interpolation, then k Illinois (modified regula falsi) steps
+   on the field (k = 0 for dmc, 4 for dc). Normal = gradient at the crossing moved 1e-2 cell inside.
+6. **Vertices**: one per non-empty patch of the manifold-DMC tables (up to 4 per cell).
+   - `dmc`: mean of the patch's crossings (today's sparse-dmc vertex).
+   - `dc`: QEF over the patch's Hermite planes, centred on the mass point, pseudo-inverse with
+     eigenvalues below 0.02 * max dropped. No clamp and no fallback: a corner vertex may sit
+     outside its cell.
+7. **Quads**: one per bipolar edge from the 4 cells around it. Each quad is cut along the diagonal
+   whose two triangles bend least (a fixed diagonal crosses the ridge of a bent DC quad and folds it).
+   **Fold guard** (dc): a quad whose two triangles meet at more than 150 degrees, or face against the
+   quad of the mass points (the DMC quad), moves its vertex farthest from its mass point back to the
+   mass point; 8 rounds, each reading the previous round's vertices (order independent). A round after a
+   round that changed nothing is skipped on the device (same result).
+   **Cross-quad guard** (on by default; switches `reference.CROSS_QUAD_GUARD` / `reference.CUT_REPAIR`, both backends): after the in-quad guard, the
+   triangles of neighbouring quads (neighbour = the other bipolar edge of the shared cell face in both
+   cells' patches) are checked for the same 150 degree fold; with `CUT_REPAIR` the other diagonal of one
+   of the two quads is tried first, else the farthest vertex goes back to its mass point.
+8. **Pack**: drop unused vertices, per-slot offsets.
+
+Topology is the same in both modes, so both are manifold. `dmc` with k = 0 gives sparse-dmc's
+mesh (same vertices and faces).
+
+### Field
+
+On CUDA the compiled program is emitted as device functions (`compiler/indexed.py`):
+value, value + gradient (forward mode), and param VJP. The mesher kernels call the field of each
+point's own slot (`tk_slot_value(body, ..., design)`). Param-only values run once per design in the
+prologue kernel. `dispatch.indexed_field(prog, names)` gives the same as a standalone field
+(`value`, `value_grad`, `param_vjp`, `evaluate` with autograd); off CUDA it runs per (body, design)
+group through the compiled ops.
+
+**Eager fields on CUDA** (programs with `backend="eager"`, `Shape.get_mesh`, `sdf_to_mesh` with any SDF
+callable) run the same CUDA pipeline (`_BufferField` in `cuda/pipeline.py`): the stages that need field values are
+split in two kernels (`cuda/buffer_kernels.cuh`). The first writes the query points and their slots to a buffer, torch
+evaluates the field there (`EagerSlotField.value`, `value_grad` by autograd; chunks that fit the free memory, `torchcad/utils/memory.py`), the
+second reads the values. Both kernel sets share the point and decision code (`cuda/field_core.cuh`), so the compiled
+kernels are unchanged (same bits) and an eager field gives the reference's cells, crossings and faces. Per run: one
+field call per level, one for the corners, k = 4 for the Illinois steps (dc) and one value + gradient; one count
+read before each. Capacities are measured every run (no remembered sizes, no overflow). Pruning: self-correcting L
+and region L as for compiled bodies without a bound; the learned state is kept per (shapes, grid) by weak reference.
+A batched `Shape` is evaluated once on `[B, N, 3]` (each design at its own points, padded); a plain callable with
+B > 1 designs is evaluated for all designs at all points.
+
+Match (`reference.extract` on the same eager field, 6 fixtures at 128/256 and plain callables at 64/128): cells,
+corners, edges, crossings and holes bit-identical; dmc vertices and faces bit-identical; normals within 1.2e-7;
+dc: same face count, 0-14 face rows differ (flatter-diagonal / fold-guard decisions at near ties), vertices within
+1e-5 cells except guard flips (revolve: up to 0.5 cells at a few vertices). The compiled CUDA pipeline vs the
+reference on the compiled field shows the same differences. The reference QEF is the kernel's Jacobi in double,
+batched in torch (same rotations and sums in the same order; it was torch eigh on a CPU copy before).
+
+Device parity (tests/mesh/test_octree_parity.py, 6 fixtures at 64, L = 2): the CPU reference on the eager field vs
+the CUDA pipeline (eager hybrid, compiled field). The field bits differ by device (eager CPU vs CUDA vs compiled), so:
+same cells, edges, quads, vertex and face counts, holes and clipped faces; crossings within 1e-3 cells; up to 2.3 %
+of quads cut along the other diagonal (near-flat quads), a few DC vertices moved (QEF rank or guard flips;
+bwb_analytical up to 1.2 cells at single vertices). Tolerance: <= 5 % flips, <= 1 % of vertices > 1e-3 cells.
+
+CPU and MPS (torch reference): float64 steps (mass points, QEF, fold guards, cut choice) run in float64 on the work
+device, on the CPU when it is MPS (no float64 on MPS; one copy each way), so MPS gives the CPU's mesh for the same
+field values. Unique keys by a sort (MPS torch.unique is wrong for int64 keys > 2^24). Guards stop after a round
+that changes nothing; the cross-quad pairs and their shared sides are found once; quad neighbours test only the 4
+edges of the shared face. CPU, 8 cores, warm at 256 (eager field): lidar 17.7 -> 5.7 s (sparse-dmc 8.0), revolve
+2.6 -> 1.05 s (1.24); field-bound fixtures (stingray, bwb_*) are dominated by the eager field calls.
+
+Speed (RTX 4090, warm, s; `pipeline.extract` dc with L = 2):
+
+| program | res | hybrid | reference | sparse-dmc (eager) | compiled octree |
+|---|---|---|---|---|---|
+| lidar_module | 512 | 0.27 | 3.10 | 0.52 | 0.05 |
+| revolve_complex | 512 | 0.04 | 1.14 | 0.11 | 0.01 |
+| bezier_pods | 512 | 1.41 | 2.37 | 0.80 | 0.02 |
+| bwb_cst | 512 | 7.20 | 7.90 | 4.52 | 0.09 |
+| stingray_uav | 512 | 5.34 | 5.69 | 3.37 | 0.04 |
+| bwb_analytical | 512 | 9.85 | 10.21 | 4.84 | 0.04 |
+
+The mesher part of a hybrid run is milliseconds; the rest is the eager field. A field whose call has a large fixed
+cost (bwb_analytical: 0.28 s for 1000 points) pays it about 12 times per run (sparse-dmc: fewer calls, no Illinois
+steps, no gradient), so octree dc is up to 2x slower than sparse-dmc there; for fields whose cost grows with the
+points it is faster than sparse-dmc.
+
+### Compile
+
+The mesher kernels do not depend on the program: they compile once per process (NVRTC `-rdc=true`)
+and call the field through extern `tk_slot_value`, `tk_slot_value_grad` and `tk_slot_bound`. Per
+program, each body's value, value + gradient and bound function is a separate device function with a
+content-hash name (`IndexedProgram.relocatable_functions`); they compile in chunks of about equal size,
+one per compile thread, at the same time, and nvJitLink links them with the mesher kernels (~5 ms).
+An edit so waits for the largest chunk, not for one large module (lidar_module: 5.0 s to 1.2 s; warm
+mesh +4% for the call through the dispatch).
+
+Less code per point (`IndexedProgram._split`): the value, value_grad and bound blocks of all bodies
+move their param-only values into one prologue (`passes.split_uniform_blocks`). Equal values (the
+same param expression in a body's value, gradient and bound) get one ext slot, and equal item tables
+are filled once. Before, only the value blocks did this; the gradient and bound blocks recomputed
+every param-only value per point. Same bits; lidar_module field compile work -22%, warm mesh -10 to
+-15% on bwb_analytical, stingray_uav and bwb_cst. Option, off by default: `bounds.builder.INTERVAL_ENDS`
+(low / high of a min / max are its interval ends: -20% bound code, other bound bits).
+
+A code block longer than a chunk's share (`source.CUT`, at least `MIN_CUT` = 600 instructions) is cut
+into segment functions (`compiler/subtrees.py`) that pass values through `loc`, so no single function
+sets the edit time. Option `source.FIXED_CUT` (off): a fixed limit, so an edit keeps the segments of the
+edited body up to the edit and `REUSE` compiles only the changed ones (lidar_module tree edit 0.84-1.01 s).
+
+The kernel source is generated (`cuda/source.py`): the DMC tables become `__constant__` arrays and the
+constants the kernels share with the Python stages (`COORD_BITS`, `COORD_MASK`, `KEY_NONE`, `KEEP_MARGIN`,
+`NORMAL_OFFSET`, `FOLD_COS`, `GUARD_ROUNDS`, `BOUND_ROUNDING`) become `#define`s from `layout.py`,
+`reference.py` and `compiler/bounds/enclosure.py`, so the `.cuh` files hold no copies.
+
+### No host syncs
+
+Every buffer has a capacity; counts stay on the device. One read at the end brings back the
+counts, an overflow flag and the clipped box faces. On overflow the capacities grow to the sizes
+the stages asked for, and the run repeats. Capacities that worked are kept per program,
+resolution, slot count and surface.
+
+### Vertex gradients: Hermite-plane velocity
+
+Each Hermite edge i of a vertex gives a plane condition n_i . v = V_i with the normal speed
+V_i = -(df/dtheta)(q_i) / |grad f(q_i)|. The vertex velocity is v = (A + 1e-3 I)^-1 sum_i n_i V_i,
+A = sum_i n_i n_i^T. This is the DC vertex derivative when the planes move without turning: exact at
+CAD edges and corners; it drops tangential drift on curved parts. Same math as
+`shape_velocity.attach_shape_velocity` (the facet-plane velocity of sparse-dmc), on the Hermite
+planes instead of the facet planes. The full QEF derivative (implicit differentiation of the QEF
+solution, with turning normals) is not implemented; it would serve only as a test oracle.
+
+- Compiled field: `gradient.HermiteVelocity`, a custom autograd Function. Its backward solves
+  per vertex, sums seeds per edge in a fixed order, and makes **one** param-VJP kernel call
+  (each design's points padded to whole warps, warp sums, then per-design sums: deterministic).
+- Eager field: the same planes by autograd through the field (`gradient.attach_reference`).
+
+### Decisions
+
+| Decision | Chosen | Rejected and why |
+|---|---|---|
+| Batch | one cell list per slot (indexed field) | union cells over designs: extra work when designs differ, no multi-body batching |
+| Field call | device functions inlined in mesher kernels | separate field kernel on point buffers: extra buffers and launches |
+| Eager field on CUDA | same pipeline, field stages split at the field call (buffer kernels, shared field_core.cuh) | torch reference (CPU eigh, B x field work, no chunking: lidar 512 3.1 s vs 0.27 s); a second pipeline (duplicate stages); buffers for the compiled field too (extra launches and memory on the fast path) |
+| Field compile | kernels once + field in parallel `-rdc` chunks, nvJitLink | one module per program (serial NVRTC, kernels compiled again per edit); NVRTC to PTX with ptxas in the link (serial ptxas: slower) |
+| Param-only values | one prologue for the value, value_grad and bound blocks; equal values and item tables once | prologue for the value blocks only (gradient and bound blocks recompute sin / cos of params per point: lidar +22% compile, stingray value_grad 4x) |
+| Syncs | capacities + overflow flag + retry | count read per level: ~10 syncs |
+| DC manifold | QEF per DMC patch | Ju DC (non-manifold in thin walls), Manifold DC (octree clustering, complex) |
+| Corner dedupe | hash table, sort only the unique keys | sort of all 8 x cells keys (peak memory: the int64 pair sort, 12 GB at lidar 512 B4) |
+| DC leaving its cell | keep the QEF point; fold guard per quad | mass-point fallback (blunts features: revolve section error 0.099 vs 0.035 cells), clamp to the cell (folds) |
+| Quad split | flatter diagonal | fixed 0-2 diagonal (folds at DC ridges: lidar 931 fold faces at 256), max-min angle (weaker) |
+| Gradient | Hermite-plane velocity | IFT at the vertex: wrong at sharp features; full QEF derivative: needs second derivatives, tangential noise |
+| Crossing | Illinois regula falsi | bisection: slower convergence |
+
+### Limits
+
+- fp32 only on the CUDA pipeline (a float64 field or float64 params warn once); CPU and MPS run the torch
+  reference (also for eager fields; plain torch, no compiled kernels on CPU/MPS).
+- Eager fields need `lipschitz > 0`: L <= 0 means "prune with the compiled enclosure", which only
+  compiled fields have.
+- The self-correcting L only sees the surface it found: a steep part that the first run missed
+  completely is not detected (the hole check finds partly missed parts only). A larger L costs
+  field evaluations (bwb_cst 512: 2.2x sparse-dmc's with one L per slot, 1.3x with region L).
+- With the cross-quad guard off, a fold across two quads (thin trailing edges, sharp edges on a
+  cell face) can stay. Clamping the QEF point to a (shrunk) cell or minimising the QEF in it makes more
+  folds (revolve 256: 7 -> 100-363) and blunts edges: rejected.
+
+## Incremental Trace: https://torchcad.ideal.ethz.ch/incremental_trace/
+
+After a YAML edit, re-record only the named nodes that changed and replay the recorded tape fragments of the others.
+
+On by default (`TORCHCAD_INCR_TRACE=0` turns it off). Code: `torchcad/compiler/frontend/incremental.py`.
+
+### Problem
+
+A new tree (a YAML edit) traces the whole program again: every node is built (param expressions, literal
+tensors) and evaluated under the op recorder, then every aten node is lowered to tape instructions. On
+lidar_module this takes about 0.25 s per edit on the main thread (fresh process, registry warm), also when
+the edit touches one box of 18 bodies.
+
+### Design
+
+**Unit: a named node, two runs.** A trace runs each named node twice: its *build*
+(`CADProgram._build_single_shape`: param expressions, literal tensors, its children) and its *eval*
+(`Shape.__call__` through `node_call_hook`). Each run is a contiguous run of graph nodes (runs nest).
+`torchcad.core.build_hook` is the new hook for the build; the eval uses the existing `node_call_hook`
+(`shared_body_outputs`).
+
+**Fragment.** What one fresh run gave:
+
+| Part | What it is |
+|---|---|
+| free inputs | graph values the run reads but did not make, each with a rule to find it in a later trace |
+| exports | values made in the run and read after it (eval: its result; build: every tensor its Shape holds) |
+| emit log | the `TapeBuilder.emit` calls of its lowering: (op, args, imm); an arg is a fragment-local result or a free-input element |
+
+Free-input rules: param placeholder (by param name), points placeholder, the eval's points argument,
+a tensor of a reused Shape (same Python object), a value a shared node returned (`shared_body_outputs`,
+replayed with the same hit/miss decisions). Any other free input makes the run not reusable.
+
+**Key.** Build: (mode, device, dtype, batch size, YAML directory, param signature, module knobs, node name,
+hash of its YAML definition) plus the definition hash of every node its build looked up (checked on reuse).
+Module knobs: the module-level settings the trace reads (`templates.registry.INLINE_MAX_COST`, `loop_detect.MIN_ITEMS`,
+`iterate_detect.ENABLED`, `record.CONSTANT_NUMEL_LIMIT`); a test that changed `INLINE_MAX_COST` reused fragments
+recorded with the old value before they were in the key. The param
+signature holds each param's name and kind: numeric params by width only (they are tape inputs, never baked),
+other params by value. Eval: the build fragment of the Shape (the same Python object) and its free inputs.
+
+**Reuse.** A build hit returns the cached Shape and records one `FRAG` graph node (args: the free inputs) with
+a getitem per export; the Shape's tensors are tracked as those getitems, so params stay inputs. An eval of a
+reused Shape is a `FRAG` node too, or, if its free inputs do not resolve, a fresh eval of the reused Shape.
+Lowering a `FRAG` node replays its emit log through `emit`.
+
+**Why the tape is the fresh tape.** The splice keeps graph order, so emits happen in the fresh order.
+`TapeBuilder.emit` merges only input ops (const, point, param); the replay emits them again through `emit`,
+so merging (and SSA numbering) is decided by the new builder state, as in a fresh lowering. A rule's emits
+depend on more than its inputs' indices; these are checked on replay, and a failed check raises `Mismatch`
+(lower_fn then drops all fragments and traces fresh):
+
+- the outside instructions the run's rules read (the builder's instruction list records each `instrs[k]`): an
+  outside value read directly is checked by (op, imm); if a rule read deeper (`loop_detect` compares item trees,
+  `Picker` folds const-only values), every outside value is checked by a hash of its whole ancestry;
+- the user count of exported values whose lowering passed older values through (`_split_views` adds an `id`
+  per element if the value has 2+ users); a `FRAG` node counts as the run's users of its inputs;
+- in-place writes: a run that writes into an outside value, or whose value is written outside, is not
+  reusable; a reused value written in place raises `Mismatch`;
+- marked loop steps (`iterate_region`, which truncates the builder) inside a run: not reusable.
+
+**Hidden inputs of a reused Shape.** A Shape's closure can hold tensors that no recorded op of its build
+touches (a workplane tensor, a param placeholder captured as is). A fresh eval of a reused Shape would see
+them as untracked constants and bake them. So each build fragment lists the tensors its Shape (and the reused
+Shapes inside it) holds but did not make; on reuse they must resolve (param: the new placeholder; same
+object: its node), else the build is fresh.
+
+**A node referenced twice** is built twice (two Shape objects). Each reference keeps its own fragment, and
+a fragment is spliced at most once per trace.
+
+**Passes and AD.** Fragments are spliced before every pass: prologue split, hoist, CSE, AD and the
+VJP blocks run on the whole spliced tape, so they see across fragments, and their results are the fresh ones
+(same tape). They are not incremental: `keep_outputs`/`validate` stay per edit.
+
+**Memory and eviction.** After each trace the cache keeps the fragments that trace created or reused (also
+those inside a reused one): about one copy of the last program. A fragment holds its Shape (and its tensors),
+its spec lists and its emit log. A log calls the fragments of its children (an entry `__call__` with the
+child's external values) instead of copying their entries, so the
+logs together are about the size of the lowered program: 2.3-4.5 MB of Python memory on the fixtures.
+
+**Verify mode.** `TORCHCAD_INCR_VERIFY=1` also lowers every incrementally traced program fresh and compares;
+on a difference it warns, drops all fragments and uses the fresh result (a test corrupts a fragment to check this).
+
+**Tests and CI.** `pytest --incr-verify` (or `TORCHCAD_INCR_VERIFY=1 pytest`) runs the suite in verify mode, and the
+warning above becomes a test error (`tests/conftest.py`). CI runs `pytest -m "not slow" tests/compiler --incr-verify --compiler-strict`
+as its only run of the compiler tests; the run of the other tests skips `tests/compiler` (`.github/workflows/test.yaml`).
+
+### Not reusable (always recorded fresh)
+
+- a run that reads program-level caches built in another run (curves, workplanes, paths), or builds them;
+- free inputs without a rule (e.g. a value of a parent's build read by a child);
+- a run with a marked loop step (`fixed_iterations` inline in the glue);
+- programs with imports (`_sub_programs`).
+
+### Not covered by the key
+
+Files a loader reads (meshes, neural SDF weights), config sections other than `shapes` and `params`
+(none read by the builders today), and process-global state (template registry; `incremental.clear()`
+must follow a registry clear).
+
+## Aerodynamics: https://torchcad.ideal.ethz.ch/aerodynamics/
+
+Differentiable CST wing geometry, VLM, lifting line, NeuralFoil, stability derivatives.
+
+Differentiable airfoil and wing aerodynamics in `torchcad.extralib.aero`. Build CST geometry as SDF shapes and run airfoil/wing solvers — autograd flows from geometry and flow conditions through to forces.
+
+```bash
+pip install -e '.[aero]'
+```
+
+```python
+from torchcad.extralib.aero import (
+    cst_airfoil_2d,
+    trapezoidal_cst_wing,
+    cst_wing,
+    camber_grid,
+    solve_wing_vlm,
+    solve_wing_lifting_line,
+    solve_wing_nonlinear_lifting_line,
+    solve_assembly_vlm,
+    solve_assembly_lifting_line,
+    solve_assembly_nonlinear_lifting_line,
+    AssemblyResult,
+    predict_aero,
+    NeuralFoil,
+    isa,
+    flight_conditions,
+    stability_derivatives,
+    StabilityResult,
+)
+```
+
+**Conventions:** Strict batching — every parameter is a `[B, K]` tensor. Solvers run in float64. Geometry uses SDF chord sign (leading edge at `+x`). VLM/LL solvers use aerosandbox axes (x downstream, y span, z up), so `camber_grid` returns the wing mirrored in x.
+
+**Provenance:** The VLM and the NeuralFoil network are torch ports of Peter Sharpe's AeroSandbox and NeuralFoil (both MIT); the CST geometry and the lifting line are TorchCAD-original. See `torchcad/extralib/README.md` (the vendoring boundary) and `THIRD_PARTY_NOTICES.md`.
+
+---
+
+### Geometry
+
+#### cst_airfoil_2d
+
+2D Kulfan CST airfoil SDF (unit chord, LE at origin). The 18 CST parameters match NeuralFoil's input layer.
+
+```python
+cst_airfoil_2d(
+    *, upper_weights,       # [B, 8]
+    lower_weights,          # [B, 8]
+    leading_edge_weight,    # [B, 1]
+    te_thickness,           # [B, 1]
+    center,                 # [B, 2]
+    plane,                  # 'xy', 'xz', or 'yz'
+) -> Shape
+```
+
+#### trapezoidal_cst_wing
+
+Straight-tapered wing lofted between a root and tip CST airfoil, placed on the quarter-chord line.
+
+```python
+trapezoidal_cst_wing(
+    root_airfoil, tip_airfoil,
+    root_chord, tip_chord, span,  # [B, 1]
+    sweep_c4_deg=None,            # [B, 1]
+    dihedral_deg=None,            # [B, 1]
+    twist_root_deg=None,          # [B, 1]
+    twist_tip_deg=None,           # [B, 1]
+) -> Shape
+```
+
+#### cst_wing
+
+Generalizes `trapezoidal_cst_wing` to a wing swept along arbitrary functions of span fraction `η = y/span`. Chord, sweep, dihedral, and twist can be expressions in `η`.
+
+```python
+cst_wing(
+    airfoil, span,           # [B, 1]
+    *, chord,                # str | callable | [B, 1]
+    centerline_x,            # str | callable | [B, 1]  (negative = aft sweep)
+    centerline_z,            # str | callable | [B, 1]
+    twist=None,              # str | callable | [B, 1], degrees about c/4
+) -> Shape
+```
+
+In expression strings, `sin`/`cos`/`tan` take **degrees** (e.g., a half-sine is `sin(eta*180)`).
+
+```yaml
+wing:
+  type: cst_wing
+  airfoil: airfoil
+  span: 6.0
+  chord: "1.5 * (1 - 0.65*eta)"
+  centerline_x: "-1.05 * eta"      # c/4 aft sweep
+  centerline_z: "1.2 * eta^2"      # quadratic dihedral curl
+  twist: "-3.0 * eta"              # washout
+```
+
+**Aft is −x.** `camber_grid` negates x, so placing a surface aft means negative `centerline_x`.
+
+`chord`, `centerline_x`, `centerline_z`, and `twist` are **providers**: an expression string in `eta` (the YAML form), a callable `eta -> Tensor`, or a `[B, 1]` constant. This covers sweep, taper, twist schedules and gradual (B787-style) dihedral curl that the straight-spine `trapezoidal_cst_wing` can't. It assumes a moderate-dihedral graph-over-y model (ribs stay in `y=const` planes), so near-vertical winglets degenerate.
+
+The section can be a single constant airfoil (`airfoil`), a paired-airfoil blend, or fully independent inline per-coefficient schedules:
+
+```python
+cst_wing(
+    airfoil, span, *, chord, centerline_x, centerline_z, twist=None,
+    root_airfoil=None, tip_airfoil=None, airfoil_blend=None,
+    upper_weights=None, lower_weights=None,
+    leading_edge_weight=None, te_thickness=None,
+) -> Shape
+```
+
+#### Spanwise-varying airfoil
+
+Reference two `cst_airfoil_2d` shapes and give one `airfoil_blend(eta)` provider. A blend weight of 0 selects `root_airfoil`, 1 selects `tip_airfoil`, and intermediate values linearly interpolate all 18 CST parameters. `clamp` creates endpoint plateaus; `smoothstep(edge0, edge1, eta)` additionally gives zero slope at both ends.
+
+```yaml
+wing:
+  type: cst_wing
+  root_airfoil: body_section       # cst_airfoil_2d shapes
+  tip_airfoil: outboard_section
+  airfoil_blend: "smoothstep($eta_body, $eta_blend_end, eta)"
+  span: 4.0
+  symmetric: true
+  chord: "1.0 - 0.65 * clamp((eta - $eta_body) / (1.0 - $eta_body), 0.0, 1.0)"
+  centerline_x: "-1.4 * eta"
+  centerline_z: "0.12 * eta^2"
+  twist: "$twist_root * (1 - smoothstep(0.0, $eta_blend_end, eta))"
+```
+
+For advanced morphs where coefficients follow different schedules, the inline `upper_weights` / `lower_weights` / `leading_edge_weight` / `te_thickness` forms remain available; each entry may be a number, tensor, callable, or `eta` expression. Every varying-section path is validated at build time for surface crossover and negative trailing-edge thickness. See `examples/aero/yaml/bwb_eta_wing.yaml` and `transport_bwb_eta_wing.yaml` for worked blended-wing-body planforms, and `examples/aero/bwb_eta_lipschitz_audit.py` for the ‖∇f‖ shell audit.
+
+#### camber_grid
+
+Mean-camber panel grid for a `trapezoidal_cst_wing` or `cst_wing` — the input the solvers lattice. Usually called for you by the wing solvers.
+
+```python
+camber_grid(wing, n_span=16, n_chord=8, spacing='cosine')
+    -> [B, n_span+1, n_chord+1, 3]
+```
+
+---
+
+### Airfoil Analysis (NeuralFoil)
+
+`predict_aero` — one-shot NeuralFoil forward pass: CL, CD, CM and boundary-layer fields from Kulfan parameters, alpha, Re.
+
+```python
+results = predict_aero(
+    kulfan,  # {'upper_weights': [B,8], 'lower_weights': [B,8],
+    #  'leading_edge_weight': [B], 'TE_thickness': [B]}
+    alpha,  # [B]
+    Re,  # [B]
+    n_crit=9.0,
+    xtr_upper=1.0,
+    xtr_lower=1.0,
+    model_size="xlarge",
+)  # → dict with 198 keys, matches NeuralFoil 1:1
+```
+
+`NeuralFoil` is the reusable `nn.Module` form — loads weights once, supports `.to(device)`. Ships the `xlarge` architecture only.
+
+---
+
+### Wing Solvers
+
+All three solvers take a `trapezoidal_cst_wing` or `cst_wing` shape and return a result object with `.CL`, `.CD`, `.CDi`, `.CDp`, `.CM`, `.L`, `.D` properties.
+
+#### solve_wing_vlm
+
+Inviscid vortex-lattice method.
+
+```python
+result = solve_wing_vlm(
+    wing, *,
+    velocity,       # m/s
+    alpha_deg,      # [B] or scalar
+    beta_deg=0.0,
+    rho=1.225,
+    n_span=16, n_chord=8, spacing='cosine',
+) -> VLMResult
+```
+
+#### solve_wing_lifting_line
+
+Viscous-coupled linear lifting line (NeuralFoil section polars, CLα pinned to 2π). Good for attached flow.
+
+```python
+result = solve_wing_lifting_line(
+    wing, *,
+    velocity, alpha_deg, beta_deg=0.0,
+    rho=..., altitude=0.0,
+    n_span=16, spacing='cosine',
+) -> LiftingLineResult
+```
+
+#### solve_wing_nonlinear_lifting_line
+
+Nonlinear lifting line — per-section residual against NeuralFoil CL(α) with batched Newton solve. Captures stall onset. Gradients are exact via the implicit function theorem.
+
+```python
+result = solve_wing_nonlinear_lifting_line(
+    wing, *,
+    velocity, alpha_deg, ...,
+    max_iter=30, tol=1e-5, damping=1.0,
+) -> LiftingLineResult
+```
+
+---
+
+### Multi-Surface Assembly
+
+Capture mutual induction between surfaces (main wing + tail in downwash, mirrored halves) by solving all panels as one coupled system.
+
+```python
+asm = solve_assembly_vlm(
+    source,         # list of wing Shapes OR a CADProgram
+    *, velocity, alpha_deg, beta_deg=0.0, rho=1.225,
+    n_span=16, n_chord=8, spacing='cosine',
+    symmetric=False,    # True, or per-surface [True, False, ...]
+    s_ref=None, c_ref=None, b_ref=None,
+) -> AssemblyResult
+```
+
+`AssemblyResult.CL/.CD/.CM` — coupled whole-aircraft totals. `.per_surface` splits contributions.
+
+**Declare each lifting surface as its own export.** A `union(...)` drops `wing_params`, so solvers can't read it. Export each wing individually and, if you want a watertight mesh, also export a union — the solvers ignore the union.
+
+```yaml
+shapes:
+  main: { type: cst_wing, airfoil: airfoil, span: 2.0, chord: "1.0", ... }
+  tail: { type: cst_wing, airfoil: airfoil, span: 1.25, chord: "0.5",
+          centerline_x: "-3.0", ... }
+  aircraft: { type: union, shapes: [main, tail] }
+output: [main, tail, aircraft]
+```
+
+All panels go into a single AIC, so every surface sees every other surface's induced velocity in one solve (the same concat-then-solve-once convention AeroSandbox uses). `source` is either a **list of wing Shapes** (explicit, for a subset or debug) or a **`CADProgram`** (auto-collect: every wing-bearing export is gathered and solved together — the safe default). `.per_surface` contributions sum to the total; `.add_to_plotter(...)` overlays every surface and traces streamlines through the *combined* field.
+
+**Symmetry:** `cst_wing` is a half-wing rooted at `y=0`. Pass `symmetric=True` (or a per-surface `[True, False, ...]` list) to mirror each half across the XZ plane — the mirrored half is a separate panel block that still couples through the one AIC. The flag only mirrors the aero panels; for the *mesh* to show both halves, mirror the geometry in YAML too (`type: mirror, plane: xz` + a `union`).
+
+**Reference quantities** (`s_ref`/`c_ref`/`b_ref`) default to the largest-planform surface; override per call to match an external reference.
+
+**Fidelity:** the VLM assembly is an exact AeroSandbox port — coupled multi-wing and `symmetric=True` totals match `asb.VortexLatticeMethod` / `asb.Wing(symmetric=True)` to ~1e-8. The lifting line is TorchCAD-original, so it is *cross-validated* (not eps-matched) against ASB's `NonlinearLiftingLine` on a coupled main+tail — agreement ~0.2%.
+
+#### Vertical fin / V-tail
+
+Roll and yaw need a surface with side force, so a fin must span vertically and must **not** use `symmetric=True` (the XZ mirror cancels its side force). Build it as a non-mirrored `cst_wing` posed by a workplane whose normal points up (`+z`):
+
+```python
+from torchcad.stdlib.workplane import Workplane
+
+wp = Workplane(
+    origin=torch.tensor([[-4.0, 0.0, 0.0]]),  # negative x -> aft (!)
+    u=torch.tensor([[1.0, 0.0, 0.0]]),  # chord -> +x
+    v=torch.tensor([[0.0, 1.0, 0.0]]),
+)  # => normal = span = +z
+fin = cst_wing(
+    airfoil,
+    span=...,
+    chord="0.6",
+    centerline_x="-0.15",
+    centerline_z="0.0",
+    workplane=wp,
+)
+res = solve_assembly_vlm(
+    [main, fin], ..., beta_deg=6, symmetric=[True, False]
+)  # mirror the main, NOT the fin
+```
+
+Two gotchas, both from the SDF chord sign (leading edge at `+x`):
+
+- **Aft fin → negative workplane origin x.** `camber_grid` x-mirrors the chord, so to place a fin a distance *d* aft, set the workplane origin x to **−*d***. A positive origin x puts the fin forward and flips the sign of `Cn`.
+- **A lone fin needs an explicit `b_ref`.** A z-spanning fin has zero y-extent, so the auto `b_ref` (tip-to-tip span) is 0 and `Cn` diverges. In a wing+fin assembly the main wing sets `b_ref` automatically, so this only bites a fin-only solve.
+
+A correctly-placed aft fin gives `Cnb > 0` (directional stability) and an `x_np_lateral` behind the CG.
+
+---
+
+### Stability Derivatives
+
+```python
+out = stability_derivatives(
+    source, *,
+    velocity, alpha_deg, beta_deg=0.0, rho=1.225,
+    x_cg=None,                    # [B] or scalar, in aerosandbox x frame
+    alpha_derivatives=True,
+    beta_derivatives=True,
+    solver="vlm",                 # 'vlm', 'll', or 'nll'
+    fd_alpha_deg=1e-3, fd_beta_deg=1e-3,
+    n_span=16, n_chord=8,
+    s_ref=None, c_ref=None, b_ref=None,
+    xyz_ref=None,
+) -> StabilityResult
+```
+
+One call builds the assembly once and finite-differences the flow angles. `StabilityResult` has **always-present** fields — base `CL, CD, CY, Cl, Cm, Cn` and `base` (the unperturbed solve as a drawable `AssemblyResult`, carrying the pressure / span-loading field). The derivative `[B]` tensors are `None` when not requested:
+
+- longitudinal `CLa, CDa, CYa, Cla, Cma, Cna` and `x_np` (when `alpha_derivatives=True`)
+- lateral-directional `CLb, …, Cnb` and `x_np_lateral` (when `beta_derivatives=True`)
+- `static_margin` (when `x_cg` given)
+
+Derivatives are per radian. `solver` is `"vlm"`, `"ll"`, or `"nll"` — the lifting-line paths are validated for **longitudinal** stability only; use `"vlm"` for the lateral (`Cnb`/`Clb`/`x_np_lateral`) terms.
+
+`x_cg` and `xyz_ref` share the **aerosandbox geometry-x frame** (downstream positive). The neutral point needs no CG; the static margin is `SM = (x_np - x_cg) / c_ref`, returned only when `x_cg` is given (which requires `alpha_derivatives=True`).
+
+**Neutral-point frame:** `x_np` and `x_np_lateral` are in aerosandbox geometry x — larger positive = more rearward, self-consistent with `xyz_ref`/`x_cg`. On a degenerate config (`CLa` or `CYb` near zero) the matching neutral point is inf/NaN, matching AeroSandbox — guard upstream if your optimizer may visit such shapes.
+
+---
+
+### Full Six-Coefficient Set
+
+Every solver and assembly result carries `CY` (side force), `Cl` (roll), and `Cn` (yaw) alongside `CL/CD/Cm`:
+
+```python
+res = solve_assembly_vlm(source, velocity=50, alpha_deg=4, beta_deg=6, ...)
+res.CY, res.Cl, res.Cn       # scalar accessors on AssemblyResult
+res.outputs["Cn"]            # [B] differentiable tensor (any solver result)
+```
+
+---
+
+### Atmosphere Helpers
+
+```python
+T, p, rho = isa(altitude)  # ISA standard atmosphere
+a = speed_of_sound(T)
+mu = dynamic_viscosity(T)
+Ma, Re, rho, a = flight_conditions(V, alt, chord)
+```
+
+---
+
+### Differentiability
+
+Every returned quantity is a differentiable tensor. Geometry gradients flow through ordinary first-order autograd — no `create_graph`, no double-backward. The stability derivative path finite-differences only the flow angles; geometry gradients flow through full autograd forward passes at each perturbed angle.
+
+---
+
+### Validation
+
+- VLM assembly eps-matches AeroSandbox (`tests/aero/test_asb_parity.py`)
+- Lifting line cross-validated against ASB `NonlinearLiftingLine` — agreement within ~0.2%
+- Stability derivatives matched against ASB `run_with_stability_derivatives` to ~1e-6
+
+---
+
+### See Also
+
+- `tests/aero/` — API usage examples, one file per solver
+- `tests/design_loop.py` — end-to-end differentiable wing-design loop (maximize L/D under a lift target)
+
+## Mass Properties: https://torchcad.ideal.ethz.ch/mass_properties/
+
+Mass, center of gravity, and inertia for massive parts — YAML keys, prog.mass_properties(), error modes, batching, gradients.
+
+Mass, center of gravity (CG), and inertia for a CAD program's "massive
+parts" — any shape node declaring `density:`, `material:`, or a
+`mass_properties:` override.
+
+**Units.** `density:`/`material:` values are mass per unit^3 *of the
+coordinate space* — TorchCAD has no built-in unit system, coordinates are
+just numbers. The `material:` table's values are kg/m^3, so if you use
+`material:` (or a `density:` you intend as kg/m^3), your shape's coordinates
+must be in meters for the resulting mass to be in kilograms. Mixing scales
+(e.g. authoring geometry in millimeters but using a kg/m^3 density) silently
+gives a mass off by a factor of 1e9 — nothing in the pipeline can catch
+this, since a bare number has no attached unit.
+
+```python
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/mass_properties.yaml")
+report = prog.mass_properties(mesher="sparse-dmc")
+
+report.total_mass  # [B]
+report.total_cg  # [B, 3]
+report.total_inertia_cg  # [B, 3, 3], about the assembly CG, world frame
+report.part_mass  # {name: [B]}
+report.part_cg  # {name: [B, 3]}
+report.part_inertia_cg  # {name: [B, 3, 3]}
+report.warnings  # list[str]
+```
+
+### YAML keys
+
+**`density:`** — a positive float (kg/m^3) on any shape node.
+
+**`material:`** — a name from the static lookup table (`torchcad.measure.materials.MATERIALS`):
+`balsa`, `plywood_birch`, `cfrp`, `gfrp`, `pla`, `abs`, `eps_foam`, `xps_foam`,
+`aluminum_6061`, `steel`, `brass`, `titanium_6al4v`. Single-point density
+estimates, not datasheet-precise — use `density:` directly for anything more
+exact. `density:` and `material:` are mutually exclusive on the same node.
+
+**`mass_properties:`** — a rigid-body override for a COTS-style part (motor,
+battery, servo) whose mass distribution comes from a datasheet, not from
+geometry x density:
+
+```yaml
+mass_properties:
+  mass: 0.09              # required, kg, > 0
+  cg: [0.0, 0.0, 0.0]      # optional; default: the shape's own geometric CG
+  inertia: [1.2e-5, 1.2e-5, 2.0e-5]   # optional; 3-vector diagonal or symmetric 3x3
+```
+
+If `inertia:` is omitted, the part is treated as a **point mass** (zero
+inertia about its own CG). If `cg:` is omitted, it defaults to the
+declaring shape's geometric CG (resolved by meshing that shape once at
+measurement time). `mass_properties:` and `density:`/`material:` may not
+both be set on the same node — a `ValueError` (see Error modes #5 below).
+`inertia:` values must be finite, positive-semidefinite (all eigenvalues
+>= 0 — a physical inertia tensor's principal moments can't be negative),
+and satisfy the principal triangle inequality (`I1 + I2 >= I3` for any
+physically realizable rigid body); a datasheet or hand-computed tensor that
+violates any of these raises a `ValueError` naming the specific violation.
+
+**Own frame, rides transforms.** `mass_properties:`/`density:`/`material:`
+are declared in the shape's own local frame — the same frame its geometry
+params are in. Wrapping the node in `translate`/`rotate`/`scale`/`mirror` (or
+any chain of them) moves the mass metadata along with the geometry exactly,
+including non-uniform scale. This is what makes a COTS override behave like a
+real part: place the datasheet numbers once, then move the part by moving its
+wrapper node — no need to re-derive `cg`/`inertia` by hand.
+
+**`shell`/`inverse` do NOT carry mass metadata through.** Both change the
+underlying solid (a shell has far less material than the solid it hollows
+out; `inverse` swaps inside/outside) even though neither moves it — so
+unlike `translate`/`rotate`/`scale`/`mirror`, a `density`/`material`/
+`mass_properties` declaration on the node *being* shelled/inverted does not
+ride onto the result; it raises (Error modes #6 below). Declare mass
+metadata on the shell/inverse RESULT node instead — `Port`s are unaffected
+and still ride through normally.
+
+### `prog.mass_properties()`
+
+```python
+prog.mass_properties(shapes=None, resolution=None, mesher="sparse-dmc") -> MassReport
+```
+
+- `shapes`: restrict to these declaring-node names. `None` (default) reports
+  every massive part in the program.
+- `resolution`: mesh grid resolution for parts that need meshing (density
+  parts, and override parts with `cg:` omitted). Defaults to `bounds.resolution`.
+- `mesher`: `"sparse-dmc"` (default; differentiable, any device) or `"skimage"` (CPU only).
+  `backend=` is its old, deprecated name.
+
+### Error modes (`ValueError`)
+
+1. **No massive parts** — the program declares no `density`/`material`/`mass_properties` anywhere.
+2. **Unreachable part** — a massive part is not reachable from `output:` (orphan node, dead boolean branch), or it sits under a non-affine op (`loft`/`extrude`/`revolve`/...) — raised earlier, at *build* time, by `ensure_no_datums`, since the part's frame can't be recovered through those ops.
+3. **Instanced part** — the same declaring node reaches the program output through more than one branch (e.g. two separate `translate` wrappers combined by a `union`). Give each instance its own separately-declared shape node.
+4. **Nested import** — an imported sub-program itself imports a file declaring massive parts (a "grandchild", two levels deep) — see Multi-file assemblies below.
+5. **Override + density conflict** — a node declares both `density:`/`material:` AND `mass_properties:`. Caught at YAML load time (`validate_shapes()`) and again by `mass_properties()` itself (a safety net for the Python API). Pick one.
+6. **`shell`/`inverse` over a massive child** — see "`shell`/`inverse` do NOT carry mass metadata through" above.
+7. **Double-counted mass** — a massive node's own config subtree (everything it's built from, via `shape`/`shapes` refs, including through one level of `import:`) contains ANOTHER massive node, e.g. `union(motor, esc)` where BOTH the union result and `motor` itself declare density — `motor`'s volume is inside the union's, so summing both independently-measured moments double-counts it. Declare mass metadata on only one of the two nodes (usually the outermost, since it already includes the inner geometry). Disjoint siblings that never feed into a common massive ancestor are unaffected.
+8. **Empty local mesh / inverted winding** — a massive part's local geometry doesn't intersect its (pose-corrected) local mesh bounds at all (e.g. a badly mismatched program `bounds:`), or a meshed part comes back with non-positive signed volume (inside-out / clockwise-wound triangles, not a valid solid). Both name the offending part.
+
+### Multi-file assemblies
+
+Massive parts declared inside a file loaded via `import:` are discovered
+too, reported under the namespaced name `ns.node_name` (matching the
+`with_params("ns.param")` convention) — they compose into `total`/`total_cg`/
+`total_inertia_cg` exactly like a local part, including correct world CG when
+the parent poses the imported component (e.g. `translate: {shape: ns.part,
+...}`).
+
+Only **one level** of `import:` is supported for mass properties in v1: a
+sub-program that itself imports a file declaring massive parts (a
+"grandchild") raises a clear error rather than silently omitting them from
+the total. Flatten the nested assembly, or import the grandchild file
+directly from the top-level program, instead.
+
+### Boolean-clipping caveat
+
+A massive part later intersected/differenced by another shape is **not
+re-clipped**. `mass_properties()` meshes each massive part's own declared
+shape in its own local frame and poses it into world, independent of
+whatever else that geometry is combined with downstream. Declaring
+`density`/`material`/`mass_properties` states "this is a rigid part with this
+mass distribution," not "measure whatever survives the final boolean." If a
+part must be trimmed before its mass is counted, declare the mass metadata on
+the already-trimmed node instead.
+
+### Batching
+
+All returned tensors carry a leading `[B]` batch dimension, matching
+`bounds.batch_size` / any `with_params` override. Each batch row is
+independent — no cross-batch leakage in either values or gradients.
+
+### Gradients
+
+- **Pose parameters** (params feeding a `translate`/`rotate`/`scale`/`mirror`
+  ancestor of a massive part) get **exact** gradients through the analytic
+  affine transform, with **zero re-meshing** — a part's local-frame moments
+  are meshed once and cached, then re-posed algebraically on every call.
+- **Shape parameters** (params that change a massive part's own geometry) get
+  gradients through the mesh (`sdf_to_mesh` -> `mesh_moments`), a.e. correct —
+  topology changes are discrete events, the standard level-set caveat.
+
+**Pose optimization: in-place mutation is a supported pattern.** A pose
+param's `Tensor` object can be updated IN PLACE between calls (e.g. an
+`optimizer.step()` on a `translate`/`rotate` offset/angle tensor) and
+`mass_properties()` on the SAME `CADProgram` instance picks it up on the
+next call — no re-meshing, a fresh autograd graph every call (so repeated
+full `backward()` passes across an optimization loop just work). This is
+distinct from `with_params(...)`, which stays supported but always builds a
+FRESH `CADProgram` instance with a cold local-moments cache — use it for a
+one-off parameter sweep, not a tight optimization loop. (Directly verified
+for `translate`/`rotate`; a bare, un-mutated repeated `backward()` on the
+same `scale`/`mirror`-posed instance can still hit PyTorch's normal
+"backward through the graph a second time" error if the pose value never
+changes between calls — pass `retain_graph=True` if you need that, or just
+mutate the param each step as a normal optimizer loop already does.)
+
+### Related
+
+- `mesh_summary()` (`torchcad.measure.summary`) adds `centroid`/`inertia`
+  keys (geometric, density = 1, about the centroid) to its output when the
+  mesh is watertight AND correctly wound — an LLM-facing, single-body,
+  density-free view (an inverted mesh gets an `orientation_warning` key
+  instead); see the CLI below for the full per-shape, density-aware report.
+- CLI: `torchcad measure mass-properties <yaml> [--shape NAME ...] [--resolution N] [--mesher sparse-dmc|skimage]`.
+- GUI: Measure tab -> "Mass properties" — whole-program total (mass, CG,
+  principal inertias) + a per-part line, computed on the background measure
+  worker (never blocks the UI). Reads the currently-selected batch element
+  from the Params browser (`AppState.batch_index`), with an explicit
+  "(batch i of N)" header suffix when the program has more than one.
+
+## Graph Format: https://torchcad.ideal.ethz.ch/graph/
+
+Convert CAD programs to PyTorch Geometric graphs for GNN training.
+
+TorchCAD can convert CAD programs to PyTorch Geometric (PyG) graphs capturing structural topology and parametric dataflow — ready for GNN training.
+
+The graph captures **structure** (what operations connect to what) and
+**parametric dataflow** (which inputs are tunable knobs and which shapes they
+feed). Use it to train GNNs to predict optimal CAD parameters given a target,
+learn shape embeddings for retrieval/clustering, or expose an explicit
+optimization interface for structure-aware MDO.
+
+```bash
+pip install torch-geometric pydot
+brew install graphviz  # macOS
+```
+
+### Quick Start
+
+```python
+from torchcad import CADProgram, yaml_to_graph, save_graphs, load_graphs
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/difference.yaml")
+graph = yaml_to_graph(prog.config)
+
+save_graphs([graph], "my_graphs.pt")
+graphs = load_graphs("my_graphs.pt")
+
+prog.show_graph("output.png")
+```
+
+### Graph Structure
+
+```python
+from torch_geometric.data import Data
+
+graph = Data(
+    x=node_types,  # [N] int — node type vocab index
+    node_attr=node_attr,  # [N, 2] — [axis_idx, plane_idx]
+    edge_index=edges,  # [2, E] — (src, dst) children → parent
+    edge_attr=edge_types,  # [E, 2] — [edge_type_idx, param_name_idx]
+    input_mask=input_mask,  # [N] bool — True for input variable nodes
+    output_mask=output_mask,  # [N] bool — True for output shape nodes
+)
+```
+
+Output node is always the last node (index `num_nodes - 1`).
+
+### Vocabularies
+
+#### Node Types (20 total)
+
+```python
+from torchcad import NODE_TYPES
+# sphere:0, box:1, box_sharp:2, circle:3, rectangle:4, rectangle_sharp:5
+# union:6, intersection:7, difference:8
+# blend_union:9, smooth_intersection:10, smooth_difference:11, inverse:12
+# translate:13, rotate:14, mirror:15, extrude:16, revolve:17
+# variable:18, assembly:19
+```
+
+#### Edge Types
+
+| Type | Code | Meaning |
+|------|------|---------|
+| `child` | 0 | Generic operand (union, intersection) |
+| `base` | 1 | Base shape for difference |
+| `subtract` | 2 | Subtracted shape for difference |
+| `input` | 3 | Single input (translate, rotate, mirror, extrude, revolve) |
+| `param` | 4 | Variable feeds into shape parameter |
+
+Assignment rules:
+
+- `difference` / `smooth_difference`: 1st child = `base`, rest = `subtract`
+- `union` / `intersection` / `smooth_*`: all children = `child`
+- `translate` / `rotate` / `mirror` / `extrude` / `revolve`: child = `input`
+- Variable → shape: `param` edge, `edge_attr = [4, param_name_idx]`
+
+#### Node Attributes
+
+```python
+from torchcad import AXIS, PLANE, VAR_DIM
+
+AXIS = {"x": 0, "y": 1, "z": 2, "none": 3}
+PLANE = {"xy": 0, "xz": 1, "yz": 2, "none": 3}
+VAR_DIM = {"scalar": 0, "vec2": 1, "vec3": 2, "vec4": 3}
+```
+
+For **shape nodes**, `node_attr[i] = [axis_idx, plane_idx]`:
+
+- `rotate(axis='z')` → `[2, 3]`
+- `circle(plane='xy')` → `[3, 0]`
+- `sphere` → `[3, 3]`
+
+For **variable nodes**, `node_attr[i] = [dim_idx, 0]` (variables are currently
+all scalar, so `dim_idx = 0`).
+
+#### Parameter Names
+
+The `param_name_idx` of a `param` edge indexes `PARAM_NAMES`:
+
+```python
+from torchcad import PARAM_NAMES
+# none:0, radius:1, size_x:2, size_y:3, size_z:4,
+# center_x:5, center_y:6, center_z:7, offset_x:8, offset_y:9, offset_z:10,
+# angle:11, k:12, min:13, max:14, start_angle:15, end_angle:16, offset:17
+```
+
+### YAML with Variables
+
+```yaml
+params:           # Input variables (tunable)
+  width: 2.0
+  depth: 1.5
+
+constants:        # Fixed (in graph for dataflow)
+  radius: 0.5
+
+shapes:
+  box: {type: box, size: [$width, 1.0, $depth], center: [0,0,0]}
+  hole: {type: sphere, radius: $radius, center: [0,0,0]}
+  result: {type: difference, base: box, subtract: [hole]}
+
+output: result
+```
+
+`$width`, `$depth` → variable nodes, `input_mask=True`.
+`$radius` → variable node, `input_mask=False` (constant).
+
+### API Reference
+
+```python
+from torchcad import (
+    yaml_to_graph,
+    graph_to_yaml,
+    save_graphs,
+    load_graphs,
+    visualize_graph,
+)
+
+graph = yaml_to_graph(config)  # dict → PyG Data
+config = graph_to_yaml(graph)  # PyG Data → dict (placeholder values)
+
+save_graphs([g1, g2], "dataset.pt")
+graphs = load_graphs("dataset.pt")
+
+img_bytes = visualize_graph(graph)
+visualize_graph(graph, output_path="my_graph", format="png")
+```
+
+### Limitations
+
+- **Topology only** — numeric values are placeholders; use original YAML for meshing
+- **Unsupported:** `formula3d/2d`, `neural3d/2d` — raise `ValueError` on conversion
+- **Scalar variables only** — parameterize `center: [x, y, z]` as three scalar `params`
+- Nodes ordered depth-first: variables first, output node last
+
+### Validation on Load
+
+`CADProgram.load_from_graph()` runs `validate_shapes()` on the reconstructed config — catches invalid GNN output early with actionable errors. Four checks:
+
+1. **Per-node schema** — each shape type only accepts its allowed keys
+2. **Structural refs** — `shape`/`shapes` refs must point to existing names; lists need ≥2 entries
+3. **Orphan detection** — every defined shape must be reachable from `output`
+4. **Variable consistency** — a `$var` used as a scalar param (e.g. `angle: $v`) cannot also appear as a vector component (e.g. `offset: [$v, 0, 0]`)
+
+```
+'translate' got unexpected keys: {'angle'}. Allowed: offset, shape
+'translate' (shape 't') references shape 'ghost' which was not found
+Orphan shape(s) not reachable from output: ['unused_box']
+Variable '$v' used as both scalar param and vector component — mixed roles are not allowed.
+```
+
+### Troubleshooting
+
+**`WeightsUnpickler error` loading `.pt` files** — PyTorch 2.6+ defaults to
+`weights_only=True`. `load_graphs()` handles this, but a raw `torch.load()` needs
+`weights_only=False`.
+
+**`"dot" not found in path`** — install the graphviz system package
+(`brew install graphviz` on macOS, `apt install graphviz` on Ubuntu/Debian).
+
+**`pydot not installed`** — `pip install pydot`.
+
+## GUI: https://torchcad.ideal.ethz.ch/gui/
+
+Live mesh preview, analysis tools, and design parameter browser.
+
+TorchCAD ships a Qt-based GUI with live mesh preview, measurement tools, aerodynamic analysis, and a design parameter browser.
+
+```bash
+pip install -e '.[gui]'
+torchcad gui path/to/file.yaml
+```
+
+### Features
+
+- **Live mesh preview** — pyvista 3D viewport with auto-remesh on YAML changes
+- **View** — clickable view cube, outlines, ambient-occlusion lighting, normal coloring, background toggle
+- **Measure** — surface area, volume, centroid, moment of inertia, watertightness
+- **Aero** — solve VLM / lifting line directly from the GUI
+- **Params tab** — load a `[B, N]` design batch and scrub through designs interactively
+- **Assembly** — visualize multi-body assemblies with per-body controls
+- **Import** — bake STEP/STL geometry to sparse SDF (interactive progress bar)
+
+### Launching
+
+```bash
+torchcad gui examples/core/yaml/sphere.yaml
+torchcad gui examples/aero/yaml/cst_wing.yaml
+```
+
+The GUI watches the YAML file for changes and re-meshes automatically.
+
+### Design Parameter Browser
+
+Browse a batch of designs without editing the YAML.
+
+A **param batch** is a `[B, N]` tensor — row `k` is one design's parameter vector; column `j` maps positionally to the `j`-th name in the YAML's `params:` block.
+
+#### Saving a param batch
+
+```python
+import torch
+from torchcad import params_io
+from torchcad.program import CADProgram
+
+yaml_path = "my_design.yaml"
+names = list(CADProgram.load_from_yaml(yaml_path).params)
+
+designs = torch.stack([design_0, design_1, ...])  # [B, N]
+
+params_io.save_param_batch(
+    "my_designs.safetensors",
+    designs,
+    yaml_path=yaml_path,
+    param_names=names,
+)
+```
+
+**Formats:** `.safetensors` (recommended — metadata in the file header) or
+`.pt` / `.pth` (a dict `{"params": tensor, "meta": {...}}`; a bare-tensor `.pt`
+loads too, but unstamped).
+
+If your optimizer's decision vector is a *subset* of the YAML params (some are
+derived), compute the derived columns yourself so the tensor width matches the
+full `params:` block:
+
+```python
+# decision vector is [B, 14]; the YAML has 16 params (2 derived at +0.01)
+designs = torch.cat([x, x[:, 12:13] + 0.01, x[:, 13:14] + 0.01], dim=1)  # [B, 16]
+```
+
+#### Loading in the GUI
+
+Open the YAML → **Params** tab → **Load params…** → pick the `.safetensors` file.
+
+- The YAML editor swaps to a read-only resolved-values view
+- The slider scrubs through the batch
+- Every analysis tool (Measure, Aero, path-extract) analyzes the selected design
+- **Exit params mode** restores the YAML editor
+
+#### YAML fingerprint
+
+`save_param_batch` stamps the file with a fingerprint of the *parsed* YAML
+(`params_io.yaml_fingerprint(path)`) — it ignores comments and formatting but is
+sensitive to a renamed/reordered param or a changed value. On load the GUI
+recomputes it for the open YAML:
+
+- **Match** → loads normally
+- **Mismatch** → refused (tensor was built against a different/edited YAML)
+- **No stamp** → loads, flagged *unverified*
+
+#### Loading back in code
+
+```python
+tensor, meta = params_io.load_param_batch("my_designs.safetensors")
+# meta: {"format", "yaml_fingerprint", "yaml_name", "param_names"} or None
+
+prog = CADProgram.load_from_yaml("my_design.yaml")
+row = tensor[k]
+design = prog.with_params(
+    **{n: float(row[j]) for j, n in enumerate(meta["param_names"])}
+)
+```
+
+> A CLI flag and a `with_param_row` convenience for this workflow are not yet
+> implemented.
+
+## Tutorials: https://torchcad.ideal.ethz.ch/tutorials/
+
+Step-by-step tutorials for TorchCAD — run interactively in Google Colab.
+
+Each tutorial is a Jupyter notebook in [`notebooks/`](https://github.com/IDEALLab/TorchCAD/tree/main/notebooks) — click **Open in Colab** to run it interactively with no local setup required.
+
+### Tutorials
+
+| Tutorial | Topics | Colab |
+|----------|--------|-------|
+| [Basic Shapes](https://torchcad.ideal.ethz.ch/tutorials/basic-shapes/) | Primitives, mesh extraction, visualization | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/01-basic-shapes.ipynb) |
+| [CSG Operations](https://torchcad.ideal.ethz.ch/tutorials/csg-operations/) | Union, intersection, difference, smooth booleans | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/02-csg-operations.ipynb) |
+| [Batched Optimization](https://torchcad.ideal.ethz.ch/tutorials/batched-optimization/) | `[B, K]` tensors, sweeps, gradient-based design | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/03-batched-optimization.ipynb) |
+| [Aero Workflow](https://torchcad.ideal.ethz.ch/tutorials/aero-workflow/) | CST wing → VLM → L/D optimization | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/04-aero-workflow.ipynb) |
+
+## Basic Shapes: https://torchcad.ideal.ethz.ch/tutorials/basic-shapes/
+
+Load primitives from YAML, extract meshes, and visualize — your first TorchCAD program.
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/01-basic-shapes.ipynb)
+
+This tutorial walks through loading and meshing 3D primitives using TorchCAD's YAML format.
+
+### Setup
+
+```bash
+pip install -e '.[meshing]'
+```
+
+### A sphere in YAML
+
+```yaml
+# examples/core/yaml/sphere.yaml
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 128
+  batch_size: 1
+
+shapes:
+  s:
+    type: sphere
+    radius: [[1.0]]
+    center: [0, 0, 0]
+
+output: s
+```
+
+### Load and mesh
+
+```python
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+result = prog.mesh(mesher="sparse-dmc")
+verts, faces = result
+print(f"{verts.shape[1]} vertices, {faces.shape[0]} faces")
+```
+
+### Visualize
+
+```python
+prog.visualize()  # pyvista window
+```
+
+### Box
+
+```yaml
+my_box:
+  type: box
+  size: [2, 1, 1]
+  center: [0, 0, 0]
+```
+
+```python
+box_prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
+box_result = box_prog.mesh(mesher="sparse-dmc")
+box_prog.visualize()
+```
+
+### Cylinder
+
+There is no `cylinder` type. Extrude a `circle`:
+
+```yaml
+disk:
+  type: circle
+  radius: 0.5
+  center: [0, 0]
+  plane: xy
+cyl:
+  type: extrude
+  shape: disk
+  axis: z
+  min: -1.0
+  max: 1.0
+```
+
+### Key takeaways
+
+- Every YAML needs `bounds` with `batch_size`, `shapes`, and `output`
+- `mesher='sparse-dmc'` runs on CPU, MPS, and CUDA — always differentiable
+- All parameters in the Python API must be `[B, K]` tensors
+- See [Shapes Reference](https://torchcad.ideal.ethz.ch/shapes/) for all available primitives
+
+### Next tutorial
+
+[CSG Operations](https://torchcad.ideal.ethz.ch/tutorials/csg-operations/) — combine shapes with union, intersection, and difference.
+
+## CSG Operations: https://torchcad.ideal.ethz.ch/tutorials/csg-operations/
+
+Combine shapes with union, intersection, difference, and smooth variants.
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/02-csg-operations.ipynb)
+
+Constructive Solid Geometry (CSG) lets you build complex shapes by combining simple primitives.
+
+### Union
+
+The region inside **any** operand:
+
+```yaml
+combined:
+  type: union
+  shapes: [sphere1, sphere2]
+```
+
+### Intersection
+
+The region inside **all** operands:
+
+```yaml
+rounded_box:
+  type: intersection
+  shapes: [my_sphere, my_box]
+```
+
+### Difference
+
+Base shape with subsequent shapes subtracted:
+
+```yaml
+hollow:
+  type: difference
+  shapes: [base_box, hole_sphere]
+```
+
+### Smooth variants
+
+Smooth booleans create rounded transitions. `k` is a scalar Python float (not batched):
+
+| k | Behavior |
+|---|---------|
+| 5 | Very smooth, large blend |
+| 25 | Moderate blend |
+| 100 | Nearly hard boolean |
+
+```yaml
+blob:
+  type: blend_union
+  kind: exp
+  shapes: [sphere1, sphere2]
+  k: 15.0
+
+rounded_edge:
+  type: smooth_intersection
+  shapes: [big_sphere, box]
+  k: 25.0
+
+rounded_cavity:
+  type: smooth_difference
+  shapes: [base, cavity]
+  k: 25.0
+```
+
+### Complete example
+
+```yaml
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 128
+  batch_size: 1
+
+shapes:
+  left:  { type: sphere, radius: [[1.2]], center: [-1, 0, 0] }
+  right: { type: sphere, radius: [[1.2]], center: [1, 0, 0] }
+  blob:
+    type: blend_union
+    kind: exp
+    shapes: [left, right]
+    k: 10.0
+  cutter:
+    type: box
+    size: [4, 0.6, 4]
+    center: [0, 0, 0]
+  result:
+    type: smooth_difference
+    shapes: [blob, cutter]
+    k: 8.0
+
+output: result
+```
+
+```python
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("my_csg.yaml")
+prog.mesh(mesher="sparse-dmc")
+prog.visualize()
+```
+
+### Key takeaways
+
+- `union`/`intersection`/`difference` — hard, min/max based
+- Smooth variants have continuous gradients → gradient-based optimization works through them
+- `k` controls blend width (roughly `1/k` in world units); scale with your geometry
+
+### Next tutorial
+
+[Batched Optimization](https://torchcad.ideal.ethz.ch/tutorials/batched-optimization/) — run B design variants in one pass.
+
+## Batched Optimization: https://torchcad.ideal.ethz.ch/tutorials/batched-optimization/
+
+Evaluate B design variants in one pass and optimize geometry end-to-end.
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/03-batched-optimization.ipynb)
+
+TorchCAD's strict `[B, K]` tensor format lets you evaluate multiple design variants in a single forward pass and optimize geometry parameters via autograd.
+
+### Parameter sweep
+
+```python
+import torch
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+
+# 10 sphere radii in one batch
+radii = torch.linspace(0.5, 1.5, 10).unsqueeze(1)  # [10, 1]
+prog_batch = prog.with_params(radius=radii)
+
+results = prog_batch.mesh(mesher="sparse-dmc")  # list of 10 MeshResult
+areas = prog_batch.compute_surface_area(results)  # [10] tensor
+print(areas)
+```
+
+### Gradient-based optimization
+
+```python
+import torch
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+
+# Start with radius=0.5, optimize toward target volume
+radius = torch.tensor([[0.5]], requires_grad=True)
+optimizer = torch.optim.Adam([radius], lr=0.01)
+
+target_volume = torch.tensor(4.19)  # volume of unit sphere
+
+for step in range(50):
+    prog_opt = prog.with_params(radius=radius)
+    result = prog_opt.mesh(mesher="sparse-dmc")
+    volume = prog_opt.compute_volume(result)
+
+    loss = (volume - target_volume) ** 2
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+    if step % 10 == 0:
+        print(f"step {step}: radius={radius.item():.3f}, volume={volume.item():.3f}")
+```
+
+### Batched Python API
+
+In the Python API, every primitive takes `[B, K]` tensors directly:
+
+```python
+from torchcad.stdlib import sphere, translate, union
+import torch
+
+B = 8
+radii = torch.rand(B, 1) + 0.5  # [8, 1]
+centers = torch.zeros(B, 3)  # [8, 3]
+
+s = sphere(radius=radii, center=centers)
+# s.batch_size == 8
+```
+
+### Key takeaways
+
+- `prog.with_params(name=tensor)` creates a new program with overridden params; `batch_size` is auto-detected
+- `prog_batch.mesh()` returns a list of `MeshResult` objects (one per batch entry)
+- All mesh metrics (`compute_surface_area`, `compute_volume`, etc.) return `[B]` tensors — differentiable
+- Never pass Python floats/lists in the Python API — always use `[B, K]` tensors
+
+### Next tutorial
+
+[Aero Workflow](https://torchcad.ideal.ethz.ch/tutorials/aero-workflow/) — from CST wing geometry to optimized L/D.
+
+## Aero Workflow: https://torchcad.ideal.ethz.ch/tutorials/aero-workflow/
+
+CST wing geometry → VLM / lifting line → L/D optimization.
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/IDEALLab/TorchCAD/blob/main/notebooks/04-aero-workflow.ipynb)
+
+This tutorial walks through designing a wing with differentiable aerodynamics from geometry to forces.
+
+### Setup
+
+```bash
+pip install -e '.[aero,meshing]'
+```
+
+### Define a CST airfoil and wing
+
+```yaml
+# examples/aero/yaml/trapezoidal_cst_wing.yaml
+bounds:
+  x: [-1.5, 1.5]
+  y: [0.0, 6.5]
+  z: [-0.5, 0.5]
+  resolution: 128
+  batch_size: 1
+
+shapes:
+  airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [[0.2, 0.3, 0.25, 0.2, 0.15, 0.15, 0.12, 0.10]]
+    lower_weights: [[-0.2, -0.15, -0.12, -0.1, -0.08, -0.07, -0.06, -0.05]]
+    leading_edge_weight: [[0.1]]
+    te_thickness: [[0.002]]
+    center: [0, 0]
+    plane: xz
+
+  wing:
+    type: trapezoidal_cst_wing
+    root_airfoil: airfoil
+    tip_airfoil: airfoil
+    root_chord: [[1.2]]
+    tip_chord: [[0.6]]
+    span: [[6.0]]
+    sweep_c4_deg: [[20.0]]
+
+output: wing
+```
+
+### VLM solve
+
+```python
+from torchcad import CADProgram
+from torchcad.extralib.aero import solve_wing_vlm
+
+prog = CADProgram.load_from_yaml("examples/aero/yaml/trapezoidal_cst_wing.yaml")
+wing = prog.shapes["wing"]
+
+result = solve_wing_vlm(
+    wing,
+    velocity=50.0,
+    alpha_deg=4.0,
+    n_span=16,
+    n_chord=8,
+)
+print(
+    f"CL={result.CL.item():.4f}, CD={result.CD.item():.4f}, L/D={result.CL.item() / result.CD.item():.1f}"
+)
+```
+
+### Viscous lifting line
+
+```python
+from torchcad.extralib.aero import solve_wing_lifting_line
+
+ll_result = solve_wing_lifting_line(
+    wing,
+    velocity=50.0,
+    altitude=0.0,
+    alpha_deg=4.0,
+    n_span=24,
+)
+print(f"CL={ll_result.CL.item():.4f} (viscous)")
+```
+
+### Optimize L/D
+
+```python
+import torch
+from torchcad import CADProgram
+from torchcad.extralib.aero import solve_wing_lifting_line
+
+prog = CADProgram.load_from_yaml("my_wing.yaml")
+
+sweep = torch.tensor([[15.0]], requires_grad=True)
+optimizer = torch.optim.Adam([sweep], lr=0.5)
+
+for step in range(30):
+    prog_opt = prog.with_params(sweep_c4_deg=sweep)
+    wing = prog_opt.shapes["wing"]
+
+    result = solve_wing_lifting_line(wing, velocity=50.0, altitude=0.0, alpha_deg=4.0)
+    loss = -result.CL / result.CD  # maximize L/D
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+    if step % 5 == 0:
+        print(f"step {step}: sweep={sweep.item():.1f}°, L/D={-loss.item():.2f}")
+```
+
+### Multi-surface assembly
+
+```python
+from torchcad.extralib.aero import solve_assembly_vlm
+
+asm = solve_assembly_vlm(
+    prog,  # auto-collects all wing exports
+    velocity=50.0,
+    alpha_deg=4.0,
+    symmetric=True,  # mirror each half wing
+)
+print(f"Full aircraft CL={asm.CL.item():.4f}")
+```
+
+### Stability derivatives
+
+```python
+from torchcad.extralib.aero import stability_derivatives
+
+out = stability_derivatives(
+    prog,
+    velocity=50.0,
+    alpha_deg=4.0,
+    x_cg=0.25,  # CG position (aerosandbox x frame)
+)
+print(
+    f"CLα={out.CLa.item():.3f}, Cmα={out.Cma.item():.3f}, SM={out.static_margin.item():.3f}"
+)
+```
+
+### Key takeaways
+
+- Gradients flow from aerodynamic forces back through wing geometry — no finite differences
+- `cst_wing` enables complex sweep/taper/twist schedules via `η`-expressions
+- For full aircraft, use `solve_assembly_*` with `symmetric=True`
+- See `tests/design_loop.py` for a complete end-to-end design optimization example
+
+## API Reference: https://torchcad.ideal.ethz.ch/api/
+
+The API reference is generated from the docstrings in the source code. Read it at https://torchcad.ideal.ethz.ch/api/

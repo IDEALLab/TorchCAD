@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TorchCAD — Differentiable SDF CAD</title>
+  <meta name="description" content="Define CAD shapes in YAML. Evaluate SDFs as PyTorch tensors. Query differentiable metrics — mesh geometry, overlap, volume, structural properties — and backprop through any of them." />
+  <link rel="icon" type="image/svg+xml" href="./logo-icon.svg" />
+  <style>
+    :root {
+      --brand-50:  #eff6ff;
+      --brand-200: #bfdbfe;
+      --brand-300: #93c5fd;
+      --brand-400: #60a5fa;
+      --brand-500: #3b82f6;
+      --brand-600: #2563eb;
+      --brand-700: #1d4ed8;
+      --brand-800: #1e40af;
+      --brand-900: #1e3a8a;
+      --brand-950: #172554;
+
+      --bg:        #ffffff;
+      --fg:        #0a0a0a;
+      --muted:     #52525b;
+      --card:      #f8fafc;
+      --border:    #e4e4e7;
+      --accent:    #f1f5f9;
+      --brand:     var(--brand-600);
+      --brand-hover: var(--brand-700);
+      --btn-fg:    #ffffff;
+      --step-num:  var(--brand-200);
+      --badge-bg:  var(--brand-50);
+      --badge-fg:  var(--brand-700);
+      --badge-border: var(--brand-200);
+      --code-bg:   #f8fafc;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg:        #09090b;
+        --fg:        #fafafa;
+        --muted:     #a1a1aa;
+        --card:      #111114;
+        --border:    #27272a;
+        --accent:    #1c1c20;
+        --brand:     var(--brand-400);
+        --brand-hover: var(--brand-300);
+        --btn-fg:    var(--brand-950);
+        --step-num:  var(--brand-800);
+        --badge-bg:  var(--brand-950);
+        --badge-fg:  var(--brand-300);
+        --badge-border: var(--brand-800);
+        --code-bg:   #0d0d10;
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { -webkit-text-size-adjust: 100%; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+      line-height: 1.6;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    .wrap {
+      max-width: 72rem;
+      margin: 0 auto;
+      padding-left: 1.5rem;
+      padding-right: 1.5rem;
+      width: 100%;
+    }
+
+    .eyebrow {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      color: var(--brand);
+      margin: 0 0 0.5rem;
+    }
+
+    h2.section-title {
+      font-size: clamp(1.6rem, 3.5vw, 1.875rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      margin: 0.5rem 0 3rem;
+    }
+
+    /* ── Top nav ─────────────────────────────── */
+    header.nav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: color-mix(in srgb, var(--bg) 85%, transparent);
+      backdrop-filter: saturate(180%) blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 3.75rem;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.05rem;
+    }
+    .brand img { display: block; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+    }
+    .nav-links a {
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--muted);
+      transition: color .15s;
+    }
+    .nav-links a:hover { color: var(--fg); }
+
+    /* ── Buttons ─────────────────────────────── */
+    .btn {
+      display: inline-block;
+      border-radius: 0.375rem;
+      padding: 0.625rem 1.25rem;
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.875rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color .15s, transform .05s, border-color .15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--brand);
+      color: var(--btn-fg);
+      border: 1px solid var(--brand);
+    }
+    .btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+    .btn-secondary {
+      background: transparent;
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: var(--accent); }
+
+    /* ── Hero ────────────────────────────────── */
+    .hero { padding-top: 5rem; padding-bottom: 5rem; }
+    .hero-grid {
+      display: grid;
+      gap: 3rem;
+      align-items: center;
+    }
+    @media (min-width: 900px) {
+      .hero-grid { grid-template-columns: 1fr 460px; }
+    }
+    .hero h1 {
+      font-size: clamp(2.25rem, 5.5vw, 3.75rem);
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.025em;
+      margin: 0 0 1.5rem;
+    }
+    .hero-lede {
+      font-size: 1.125rem;
+      color: var(--muted);
+      line-height: 1.6;
+      max-width: 34rem;
+      margin: 0 0 2.5rem;
+    }
+    .hero-lede strong { color: var(--fg); font-weight: 600; }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+    /* Hero visual (static stacked-square motif from the logo) */
+    .hero-visual {
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      background: var(--card);
+      aspect-ratio: 16 / 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 30px -12px rgba(0,0,0,0.18);
+      overflow: hidden;
+    }
+
+    /* ── Sectioning ──────────────────────────── */
+    section { }
+    .band {
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+    }
+    .band-top {
+      border-top: 1px solid var(--border);
+      background: var(--card);
+    }
+    .pad { padding-top: 5rem; padding-bottom: 5rem; }
+
+    /* ── Pipeline ────────────────────────────── */
+    .pipeline {
+      display: grid;
+      gap: 0;
+    }
+    @media (min-width: 640px) {
+      .pipeline { grid-template-columns: repeat(3, 1fr); }
+    }
+    .step { padding: 1.5rem 0; }
+    .step-num {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 2.25rem;
+      font-weight: 700;
+      color: var(--step-num);
+      line-height: 1;
+    }
+    .step h3 { font-size: 1.125rem; font-weight: 600; margin: 0.75rem 0 0; }
+    .step p { font-size: 0.9rem; color: var(--muted); margin: 0.5rem 0 0; }
+    /* dividers between steps */
+    @media (min-width: 640px) {
+      .step + .step { border-left: 1px solid var(--border); padding-left: 2rem; }
+      .step:not(:last-child) { padding-right: 2rem; }
+    }
+    @media (max-width: 639px) {
+      .step + .step { border-top: 1px solid var(--border); }
+    }
+
+    /* ── Code blocks ─────────────────────────── */
+    .code-grid { display: grid; gap: 1.5rem; }
+    @media (min-width: 900px) { .code-grid { grid-template-columns: 1fr 1fr; } }
+    .code-col { display: flex; flex-direction: column; gap: 0.75rem; }
+    .code-label {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 0;
+    }
+    pre {
+      margin: 0;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      background: var(--code-bg);
+      padding: 1.25rem;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      color: var(--fg);
+      flex: 1;
+    }
+    pre .cmt { color: var(--muted); }
+
+    /* ── Features ────────────────────────────── */
+    .features {
+      display: grid;
+      gap: 2.5rem;
+    }
+    @media (min-width: 640px) { .features { grid-template-columns: 1fr 1fr; } }
+    .badge {
+      display: inline-block;
+      border-radius: 999px;
+      border: 1px solid var(--badge-border);
+      background: var(--badge-bg);
+      color: var(--badge-fg);
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.15rem 0.6rem;
+      margin-bottom: 0.75rem;
+    }
+    .feature h3 { font-size: 1.125rem; font-weight: 600; margin: 0; }
+    .feature p { font-size: 0.9rem; color: var(--muted); margin: 0.5rem 0 0; }
+
+    /* ── CTA ─────────────────────────────────── */
+    .cta { text-align: center; }
+    .cta h2 {
+      font-size: clamp(1.6rem, 3.5vw, 1.875rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0 0 1rem;
+    }
+    .cta p { color: var(--muted); margin: 0 0 2rem; }
+    .cta-code {
+      max-width: 28rem;
+      margin: 0 auto 2rem;
+      text-align: left;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      background: var(--code-bg);
+      padding: 1rem;
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      overflow-x: auto;
+    }
+    .cta-code .prompt { color: var(--muted); }
+    .cta-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
+
+    /* ── Footer ──────────────────────────────── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2.5rem 0;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .footer-brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+    .footer-links a {
+      text-decoration: none;
+      font-size: 0.875rem;
+      color: var(--muted);
+      transition: color .15s;
+    }
+    .footer-links a:hover { color: var(--fg); }
+    .footer-note { font-size: 0.8rem; color: var(--muted); margin: 1rem 0 0; }
+  </style>
+</head>
+<body>
+
+  <!-- ── Nav ─────────────────────────────────────────── -->
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./">
+        <img src="./logo-icon.svg" alt="" width="24" height="24" />
+        <span>TorchCAD</span>
+      </a>
+      <nav class="nav-links">
+        <a href="./docs/">Documentation</a>
+        <a href="./docs/tutorials">Tutorials</a>
+        <a href="https://github.com/IDEALLab/TorchCAD">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ── Hero ──────────────────────────────────────── -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="eyebrow">Differentiable SDF CAD</p>
+          <h1>CAD programs,<br />as PyTorch code.</h1>
+          <p class="hero-lede">
+            Define shapes in <strong>YAML</strong>. Evaluate SDFs as tensors. Query
+            differentiable metrics — mesh geometry, overlap, volume, structural
+            properties — and backprop through any of them.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="./docs/">Get Started</a>
+            <a class="btn btn-secondary" href="https://github.com/IDEALLab/TorchCAD">View on GitHub</a>
+          </div>
+        </div>
+        <div>
+          <div class="hero-visual">
+            <p style="color: var(--muted); margin: 0;">Placeholder for video</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Pipeline ──────────────────────────────────── -->
+    <section class="band">
+      <div class="wrap pad">
+        <p class="eyebrow">How it works</p>
+        <h2 class="section-title">Three steps to differentiable geometry.</h2>
+        <div class="pipeline">
+          <div class="step">
+            <span class="step-num">01</span>
+            <h3>Define</h3>
+            <p>Describe geometry in YAML — primitives, CSG booleans, transforms, lofts, formula shapes</p>
+          </div>
+          <div class="step">
+            <span class="step-num">02</span>
+            <h3>Evaluate</h3>
+            <p>TorchCAD compiles to a batched SDF tensor graph. Evaluate B design variants in one forward pass</p>
+          </div>
+          <div class="step">
+            <span class="step-num">03</span>
+            <h3>Measure &amp; Optimize</h3>
+            <p>Query differentiable metrics — mesh geometry, overlap depth, volume, structural properties, aerodynamic forces — and backprop through any of them</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Code examples ─────────────────────────────── -->
+    <section>
+      <div class="wrap pad">
+        <p class="eyebrow">Minimal API</p>
+        <h2 class="section-title">YAML geometry. PyTorch gradients.</h2>
+        <div class="code-grid">
+          <div class="code-col">
+            <p class="code-label">part.yaml</p>
+            <pre><code>bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 256
+  batch_size: 4
+
+params:
+  radius: [[0.8], [1.0], [1.2], [1.4]]
+
+shapes:
+  body:
+    type: sphere
+    radius: $radius
+    center: [0, 0, 0]
+  slot:
+    type: blend_union
+    kind: exp
+    shapes: [body, cap]
+    k: 0.25
+output: slot</code></pre>
+          </div>
+          <div class="code-col">
+            <p class="code-label">optimize.py</p>
+            <pre><code>from torchcad import CADProgram
+import torch
+
+prog = CADProgram.load_from_yaml("part.yaml")
+
+<span class="cmt"># Mesh, overlap, structural props — all differentiable</span>
+verts, faces = prog.mesh(backend='sparse-dmc')
+overlap   = prog.measure('overlap', 'body', 'cap')
+volume    = prog.measure('volume',  'slot')
+
+<span class="cmt"># Gradients flow through any of these</span>
+loss = weight_target - volume + overlap_penalty
+loss.backward()</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Features ──────────────────────────────────── -->
+    <section class="band-top">
+      <div class="wrap pad">
+        <p class="eyebrow">Capabilities</p>
+        <h2 class="section-title">Built for gradient-based design.</h2>
+        <div class="features">
+          <div class="feature">
+            <span class="badge">Core</span>
+            <h3>Differentiable Geometry Metrics</h3>
+            <p>Query mesh vertices, overlap volume, overlap depth, structural properties (volume, moments of inertia), and more — all as differentiable PyTorch tensors. Gradients flow from metrics back to design parameters.</p>
+          </div>
+          <div class="feature">
+            <span class="badge">Performance</span>
+            <h3>Batched Parameters</h3>
+            <p>Every primitive and operation accepts [B, K] tensors. Sweep 256 design variants in a single forward pass, no loops.</p>
+          </div>
+          <div class="feature">
+            <span class="badge">Geometry</span>
+            <h3>Rich Shape Language</h3>
+            <p>Analytical primitives, formula shapes, neural SDFs, lofts, shells, Bezier surfaces, revolves — all composable with smooth and sharp CSG booleans. Defined in YAML, editable live in the GUI.</p>
+          </div>
+          <div class="feature">
+            <span class="badge">ML</span>
+            <h3>Graph Format for GNNs</h3>
+            <p>Export CAD programs as PyTorch Geometric graphs capturing structural topology and parametric dataflow — ready for GNN training on geometric designs.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── CTA ───────────────────────────────────────── -->
+    <section class="band-top">
+      <div class="wrap pad cta">
+        <h2>Ready to build differentiable geometry?</h2>
+        <p>Install TorchCAD and run a shape in two commands.</p>
+        <div class="cta-code">
+          <span class="prompt">$ </span><span>pip install -e .</span><br />
+          <span class="prompt">$ </span><span>torchcad gui examples/core/yaml/sphere.yaml</span>
+        </div>
+        <div class="cta-cta">
+          <a class="btn btn-primary" href="./docs/getting-started/installation">Installation Guide</a>
+          <a class="btn btn-secondary" href="./docs/tutorials">View Tutorials</a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ── Footer ────────────────────────────────────── -->
+  <footer>
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="./logo-icon.svg" alt="" width="20" height="20" />
+        <span>TorchCAD</span>
+      </div>
+      <nav class="footer-links">
+        <a href="./docs/">Documentation</a>
+        <a href="./docs/tutorials">Tutorials</a>
+        <a href="./docs/getting-started/installation">Installation</a>
+        <a href="https://github.com/IDEALLab/TorchCAD">GitHub</a>
+      </nav>
+    </div>
+    <div class="wrap">
+      <p class="footer-note">Differentiable SDF CAD, built on PyTorch.</p>
+    </div>
+  </footer>
+
+</body>
+</html>

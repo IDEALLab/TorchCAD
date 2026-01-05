@@ -1,0 +1,90 @@
+name: stairs_tower
+# Stairs (union of 3 boxes) and two blocks. Each constraint moves the body of its second face.
+# The constraints at the end of the file stack c on b on the stairs: b's bottom on the middle step's top, c's bottom
+# on b's top. A Touch alone lets a block slide off in its plane, so each block also lines up its left and back sides
+# (b with the middle step's riser and back, c with b). The commented entries are an alternative to b_on_stairs and
+# b_left_on_riser: b on the top step. A solver (outside TorchCAD) moves b and c.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  stairs_x: 0.0
+  stairs_y: 0.0
+  stairs_z: -0.6
+  stairs_rx: 0.0
+  stairs_ry: 0.0
+  stairs_rz: 0.0
+  b_x: 0.2
+  b_y: 0.6
+  b_z: 0.4
+  b_rx: 0.0
+  b_ry: 15.0
+  b_rz: 10.0
+  c_x: -0.4
+  c_y: -0.2
+  c_z: 1.0
+  c_rx: 20.0
+  c_ry: 0.0
+  c_rz: -20.0
+shapes:
+  step_1:
+    type: box
+    size: [1.8, 1.2, 0.2]
+    center: [0, 0, 0]
+  step_2:
+    type: box
+    size: [1.2, 1.2, 0.4]
+    center: [0.3, 0, 0.1]
+  step_3:
+    type: box
+    size: [0.6, 1.2, 0.6]
+    center: [0.6, 0, 0.2]
+  stairs_shape:
+    type: union
+    shapes: [step_1, step_2, step_3]
+  b_box:
+    type: box
+    size: [0.5, 0.5, 0.25]
+    center: [0, 0, 0]
+  c_box:
+    type: box
+    size: [0.3, 0.3, 0.3]
+    center: [0, 0, 0]
+  turned_stairs:
+    type: rotate
+    shape: stairs_shape
+    rotation_vector: [$stairs_rx, $stairs_ry, $stairs_rz]
+  stairs:
+    type: translate
+    shape: turned_stairs
+    offset: [$stairs_x, $stairs_y, $stairs_z]
+  turned_b:
+    type: rotate
+    shape: b_box
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+  turned_c:
+    type: rotate
+    shape: c_box
+    rotation_vector: [$c_rx, $c_ry, $c_rz]
+  c:
+    type: translate
+    shape: turned_c
+    offset: [$c_x, $c_y, $c_z]
+output: [stairs, b, c]
+constraints:
+  b_on_stairs: {type: touch, face_a: step_2/top, face_b: b_box/bottom}
+  b_left_on_riser: {type: align, face_a: step_2/left, face_b: b_box/left}
+  b_back_on_stairs_back: {type: align, face_a: step_2/back, face_b: b_box/back}
+  c_on_b: {type: touch, face_a: b_box/top, face_b: c_box/bottom}
+  c_left_on_b_left: {type: align, face_a: b_box/left, face_b: c_box/left}
+  c_back_on_b_back: {type: align, face_a: b_box/back, face_b: c_box/back}
+#  b_on_top_step: {type: touch, face_a: step_3/top, face_b: b_box/bottom}
+#  b_left_on_top_riser: {type: align, face_a: step_3/left, face_b: b_box/left}

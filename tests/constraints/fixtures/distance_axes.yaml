@@ -1,0 +1,119 @@
+# Distance with axial faces (to: axis). A plate (fixed), a post (fixed rod along y), a rod (moves, along y) and a cone
+# (moves, a turned rectangle revolved about y).
+# The constraint at the end of the file: the rod's axis lies parallel to the plate top, 0.3 from its plane.
+# The commented entries are alternatives: uncomment one in place of the active one. Post side + rod side: parallel
+# axes 0.5 apart. Plate top + cone side: the cone's axis 0.4 above the top. A solver (outside TorchCAD) moves
+# the bodies.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+name: distance_axes
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  post_x: -0.5
+  post_y: 0.0
+  post_z: 0.3
+  post_rx: 0.0
+  post_ry: 0.0
+  post_rz: 0.0
+  rod_x: 0.4
+  rod_y: 0.2
+  rod_z: 0.7
+  rod_rx: 20.0
+  rod_ry: 0.0
+  rod_rz: -15.0
+  cone_x: 0.9
+  cone_y: -0.6
+  cone_z: 0.9
+  cone_rx: 30.0
+  cone_ry: 20.0
+  cone_rz: 0.0
+shapes:
+  plate_box:
+    type: box
+    size: [1.6, 1.2, 0.4]
+    center: [0, 0, -0.2]
+  post_disk:
+    type: circle
+    radius: 0.15
+    center: [0, 0]
+    plane: xz
+  post_shape:
+    type: extrude
+    shape: post_disk
+    axis: y
+    min: -0.5
+    max: 0.5
+  rod_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xz
+  rod_shape:
+    type: extrude
+    shape: rod_disk
+    axis: y
+    min: -0.4
+    max: 0.4
+  cone_profile:
+    type: rectangle
+    size: [0.12, 0.3]
+    center: [0.25, 0.0]
+    plane: xy
+  cone_tilted:
+    type: rotate
+    shape: cone_profile
+    axis: z
+    angle: 20.0
+  cone_shape:
+    type: revolve
+    shape: cone_tilted
+    axis: y
+    start_angle: 0.0
+    end_angle: 360.0
+  turned_plate:
+    type: rotate
+    shape: plate_box
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_post:
+    type: rotate
+    shape: post_shape
+    rotation_vector: [$post_rx, $post_ry, $post_rz]
+  post:
+    type: translate
+    shape: turned_post
+    offset: [$post_x, $post_y, $post_z]
+  turned_rod:
+    type: rotate
+    shape: rod_shape
+    rotation_vector: [$rod_rx, $rod_ry, $rod_rz]
+  rod:
+    type: translate
+    shape: turned_rod
+    offset: [$rod_x, $rod_y, $rod_z]
+  turned_cone:
+    type: rotate
+    shape: cone_shape
+    rotation_vector: [$cone_rx, $cone_ry, $cone_rz]
+  cone:
+    type: translate
+    shape: turned_cone
+    offset: [$cone_x, $cone_y, $cone_z]
+output: [plate, post, rod, cone]
+constraints:
+  rod_axis_above_plate: {type: distance, face_a: plate_box/top, face_b: rod_shape/rod_disk, distance: 0.3, to: axis}
+#  rod_axis_from_post: {type: distance, face_a: post_shape/post_disk, face_b: rod_shape/rod_disk, distance: 0.5, to: axis}
+#  cone_axis_above_plate: {type: distance, face_a: plate_box/top, face_b: cone_tilted/cone_profile/right, distance: 0.4, to: axis}

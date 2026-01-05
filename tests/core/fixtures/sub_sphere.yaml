@@ -1,0 +1,19 @@
+name: sub_sphere
+
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 32
+  batch_size: 1
+
+params:
+  radius: 1.0
+
+shapes:
+  ball:
+    type: sphere
+    radius: $radius
+    center: [0, 0, 0]
+
+output: ball

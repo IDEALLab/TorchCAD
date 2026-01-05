@@ -1,0 +1,53 @@
+name: bwb_assembly_cst
+# CST-bodied counterpart of bwb_assembly.yaml: same battery + lid disassembly,
+# but the airframe is imported from bwb_cst.yaml (trapezoidal_cst_wing sections)
+# instead of the bezier-patch bwb_analytical.yaml. Cheaper analytic SDF, and the
+# body carries section data the VLM / lifting-line solvers can consume.
+
+import:
+  bwb: bwb_cst.yaml
+
+bounds:
+  x: [-1.2, 0.2]
+  y: [-0.95, 0.95]
+  z: [-0.35, 0.35]
+  resolution: 512
+  batch_size: 1
+
+shapes:
+  # Battery: width barely fits the 0.20 y-hole (1mm clearance each side).
+  # Length is 0.36 vs 0.30 hole length -> ~20% longer, must be tilted ~20deg
+  # around y to clear the opening on the way in/out.
+  battery:
+    type: box
+    size: [0.36, 0.198, 0.04]
+    center: [-0.55, 0, 0.0]
+
+# Disassembly sequence (declaration order = step order): lift the lid off,
+# then the battery out. Each path is a relative translation from the body's
+# placed pose; p1/p2/p3 are bezier control offsets (path starts at the origin
+# and ends at the net displacement).
+paths:
+  lid_lift:
+    type: bezier
+    shape: bwb.lid
+    p1: [0.05, 0.0, 0.12]
+    p2: [-0.05, 0.0, 0.26]
+    p3: [0.0, 0.0, 0.38]
+  battery_lift:
+    type: bezier
+    shape: battery
+    p1: [0.20, 0.0, 0.16]
+    p2: [-0.20, 0.0, 0.36]
+    p3: [0.0, 0.0, 0.56]
+
+output:
+  chassis: bwb.chassis
+  lid: bwb.lid
+  battery: battery
+  # Wing sections surfaced for the aero solvers (coupled VLM / lifting line):
+  # each carries its section sampler; center is symmetric (full span), sec1/sec2
+  # are one-sided and the solver mirrors them. The chassis union is mesh-only.
+  center_local: bwb.center_local
+  sec1_local: bwb.sec1_local
+  sec2_local: bwb.sec2_local

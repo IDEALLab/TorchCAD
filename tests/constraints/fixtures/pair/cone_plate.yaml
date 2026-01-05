@@ -1,0 +1,60 @@
+name: cone_plate
+# A cone (revolve of a tilted rectangle about y) tilting toward a plate: the closest point is on a rim of its side. Faces: plate top (flat), cone side.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  cone_x: 0.0
+  cone_y: 0.0
+  cone_z: 0.55
+  cone_rx: -30.0
+  cone_ry: 0.0
+  cone_rz: 15.0
+shapes:
+  plate_shape:
+    type: box
+    size: [2.4, 2.0, 0.4]
+    center: [0, 0, -0.2]
+  cone_profile:
+    type: rectangle
+    size: [0.12, 0.4]
+    center: [0.25, 0.0]
+    plane: xy
+  cone_tilted:
+    type: rotate
+    shape: cone_profile
+    axis: z
+    angle: 20.0
+  cone_shape:
+    type: revolve
+    shape: cone_tilted
+    axis: y
+    start_angle: 0.0
+    end_angle: 360.0
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_cone:
+    type: rotate
+    shape: cone_shape
+    rotation_vector: [$cone_rx, $cone_ry, $cone_rz]
+  cone:
+    type: translate
+    shape: turned_cone
+    offset: [$cone_x, $cone_y, $cone_z]
+output: [plate, cone]

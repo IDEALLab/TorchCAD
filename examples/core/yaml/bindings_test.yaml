@@ -1,0 +1,30 @@
+name: bindings_test
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 64
+  batch_size: 1
+
+params:
+  unbound_z: 0.0
+
+bindings:
+  test_vae:
+    shape: [B, 3]
+    map:
+      0: {width: 2.0}
+      1: {height: 1.5}
+      2: {depth: 1.0}
+    derived:
+      half_width: "$width / 2"
+      aspect: "$height / $width"
+
+shapes:
+  my_box:
+    type: box
+    size: [$width, $height, $depth]
+    center: [$half_width, 0, $unbound_z]
+
+output: my_box

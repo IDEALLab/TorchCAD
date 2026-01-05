@@ -1,0 +1,28 @@
+name: formula_superellipsoid
+bounds:
+  x: [-2.5, 2.5]
+  y: [-2.5, 2.5]
+  z: [-2.5, 2.5]
+  resolution: 512
+  batch_size: 1
+
+params:
+  # Semi-axes
+  a: 2.0
+  b: 1.5
+  c: 1.0
+  # Shape exponent (n > 2 makes it more box-like, n < 2 makes it more rounded)
+  n: 4.0
+
+shapes:
+  # Superellipsoid formula: (|x/a|^n + |y/b|^n + |z/c|^n)^(1/n) - 1
+  # Using abs() for the absolute value and power operator ^
+  superellipsoid:
+    type: formula3d
+    expression: "(abs(x/$a)^$n + abs(y/$b)^$n + abs(z/$c)^$n)^(1.0/$n) - 1.0"
+    a: $a
+    b: $b
+    c: $c
+    n: $n
+
+output: superellipsoid

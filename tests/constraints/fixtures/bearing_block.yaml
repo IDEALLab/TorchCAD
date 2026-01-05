@@ -1,0 +1,178 @@
+name: bearing_block
+# Pillow block (fixed) and a shaft (moves). Deep trees: unions, cuts, mirrored ribs and bolt holes, a chamfer by
+# intersection with a turned box. The bore and the shaft run along y (circles in the xz plane, extruded along y).
+# The constraints at the end of the file: the shaft turns coaxial with the bore, and its collar (collar/start) rests on
+# the boss end (boss/end). A solver (outside TorchCAD) moves the shaft.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  block_x: 0.0
+  block_y: 0.0
+  block_z: 0.0
+  block_rx: 0.0
+  block_ry: 0.0
+  block_rz: 0.0
+  shaft_x: 0.5
+  shaft_y: -0.3
+  shaft_z: 0.7
+  shaft_rx: 30.0
+  shaft_ry: 0.0
+  shaft_rz: 40.0
+shapes:
+  # ---- block: base + pedestal + boss + 2 ribs, minus bore and 2 bolt holes, chamfered ----
+  base:
+    type: box
+    size: [1.6, 0.8, 0.2]
+    center: [0, 0, -0.5]
+  pedestal:
+    type: box
+    size: [0.8, 0.6, 0.5]
+    center: [0, 0, -0.25]
+  boss_disk:
+    type: circle
+    radius: 0.4
+    center: [0, 0]
+    plane: xz
+  boss:
+    type: extrude
+    shape: boss_disk
+    axis: y
+    min: -0.3
+    max: 0.3
+  rib:
+    type: box
+    size: [0.06, 0.5, 0.4]
+    center: [0, 0, 0]
+  rib_tilted:
+    type: rotate
+    shape: rib
+    rotation_vector: [0, 25, 0]
+  rib_right:
+    type: translate
+    shape: rib_tilted
+    offset: [0.5, 0, -0.3]
+  rib_left:
+    type: mirror
+    shape: rib_right
+    plane: yz
+    offset: 0.0
+  solid:
+    type: union
+    shapes: [base, pedestal, boss, rib_right, rib_left]
+  bore_disk:
+    type: circle
+    radius: 0.2
+    center: [0, 0]
+    plane: xz
+  bore:
+    type: extrude
+    shape: bore_disk
+    axis: y
+    min: -0.5
+    max: 0.5
+  bolt_disk:
+    type: circle
+    radius: 0.08
+    center: [0, 0]
+    plane: xy
+  bolt:
+    type: extrude
+    shape: bolt_disk
+    axis: z
+    min: -1.0
+    max: 0.0
+  bolt_right:
+    type: translate
+    shape: bolt
+    offset: [0.62, 0, 0]
+  bolt_left:
+    type: mirror
+    shape: bolt_right
+    plane: yz
+    offset: 0.0
+  cuts:
+    type: union
+    shapes: [bore, bolt_right, bolt_left]
+  holed:
+    type: difference
+    shapes: [solid, cuts]
+  chamfer_box:
+    type: box
+    size: [1.6, 1.2, 1.6]
+    center: [0, 0, 0]
+  chamfer_turned:
+    type: rotate
+    shape: chamfer_box
+    rotation_vector: [0, 45, 0]
+  chamfer:
+    type: translate
+    shape: chamfer_turned
+    offset: [0, 0, 0.3]
+  block_shape:
+    type: intersection
+    shapes: [holed, chamfer]
+  # ---- shaft: rod with a flat, a collar, a keyway ----
+  rod_disk:
+    type: circle
+    radius: 0.2
+    center: [0, 0]
+    plane: xz
+  rod:
+    type: extrude
+    shape: rod_disk
+    axis: y
+    min: -0.9
+    max: 0.9
+  flat_box:
+    type: box
+    size: [1.0, 2.0, 0.36]
+    center: [0, 0, 0.02]
+  rod_flat:
+    type: intersection
+    shapes: [rod, flat_box]
+  collar_disk:
+    type: circle
+    radius: 0.32
+    center: [0, 0]
+    plane: xz
+  collar:
+    type: extrude
+    shape: collar_disk
+    axis: y
+    min: 0.3
+    max: 0.4
+  shaft_solid:
+    type: union
+    shapes: [rod_flat, collar]
+  keyway:
+    type: box
+    size: [0.1, 0.5, 0.1]
+    center: [0, -0.6, 0.18]
+  shaft_shape:
+    type: difference
+    shapes: [shaft_solid, keyway]
+  turned_block:
+    type: rotate
+    shape: block_shape
+    rotation_vector: [$block_rx, $block_ry, $block_rz]
+  block:
+    type: translate
+    shape: turned_block
+    offset: [$block_x, $block_y, $block_z]
+  turned_shaft:
+    type: rotate
+    shape: shaft_shape
+    rotation_vector: [$shaft_rx, $shaft_ry, $shaft_rz]
+  shaft:
+    type: translate
+    shape: turned_shaft
+    offset: [$shaft_x, $shaft_y, $shaft_z]
+output: [block, shaft]
+constraints:
+  shaft_in_bore: {type: coaxial, face_a: bore/bore_disk, face_b: rod/rod_disk}
+  collar_on_boss: {type: touch, face_a: boss/end, face_b: collar/start}

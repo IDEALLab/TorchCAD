@@ -1,0 +1,21 @@
+name: intersection_min_demo
+# Two overlapping unit spheres, centers 1.4 apart on x.
+# Expected x* = (0.7, 0, 0), value = -0.3 (deepest mutual penetration).
+# Bounds shifted so the default midpoint init (1.0, 0, 0) avoids the
+# sphere-A center singularity at the origin.
+bounds:
+  x: [-1.0, 3.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 96
+  batch_size: 1
+shapes:
+  sphere_a:
+    type: sphere
+    radius: 1.0
+    center: [0.0, 0.0, 0.0]
+  sphere_b:
+    type: sphere
+    radius: 1.0
+    center: [1.4, 0.0, 0.0]
+output: [sphere_a, sphere_b]

@@ -1,0 +1,40 @@
+name: cst_wing
+# A wing swept along arbitrary span functions of a single CST airfoil. chord,
+# centerline_x/z and twist are expressions in the span fraction eta = y/span
+# (in [0, 1]); the centerline is the quarter-chord line, twist is degrees about
+# it. Axes: x = chord (LE forward at +x), y = span (root y=0, tip y=span),
+# z = thickness/dihedral. This wing has a nonlinear taper, ~10 deg c/4 sweep, a
+# quadratic B787-style upward curl, and linear washout -- none of which the
+# straight-spine trapezoidal_cst_wing can express.
+#
+# The span functions may reference $params alongside eta (e.g. chord below uses
+# $taper); these resolve from the params block and can be swept with
+# with_params(taper=<[B,1] tensor>, ...), so an optimizer can drive the
+# planform coefficients as design variables. Literal expressions still work.
+params:
+  taper: 0.65
+  sweep_amp: 1.0
+bounds:
+  x: [-3.5, 1.0]
+  y: [-0.5, 6.5]
+  z: [-1.0, 2.5]
+  resolution: 256
+  batch_size: 1
+shapes:
+  airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.15, 0.4, 0.3, 0.15, 0.14, 0.13, 0.12, 0.10]
+    lower_weights: [-0.12, -0.14, -0.12, -0.10, -0.10, -0.09, -0.08, -0.07]
+    leading_edge_weight: 0.05
+    te_thickness: 0.03
+    center: [0.0, 0.0]
+    plane: xz
+  wing:
+    type: cst_wing
+    airfoil: airfoil
+    span: 6.0
+    chord: "1.5 * (1 - eta*$taper)"
+    centerline_x: "-1 - $sweep_amp*sin(eta*180)"
+    centerline_z: "1.2 * eta^4"
+    twist: "3.0 * eta"
+output: wing

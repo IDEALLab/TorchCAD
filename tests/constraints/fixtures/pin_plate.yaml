@@ -1,0 +1,90 @@
+name: pin_plate
+# A plate with a hole (box minus an extruded circle) and a pin with a head (union of 2 extruded circles).
+# Faces: the hole's wall plate/.../hole/hole_disk (axial, cut), the pin's shaft/shaft_disk (axial),
+# caps .../start and .../end (flat).
+# The constraints at the end of the file: the head's start cap rests on the plate top, and the shaft turns coaxial
+# with the hole. A solver (outside TorchCAD) moves the pin.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: -0.5
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  pin_x: 0.6
+  pin_y: 0.4
+  pin_z: 0.6
+  pin_rx: 25.0
+  pin_ry: -10.0
+  pin_rz: 0.0
+shapes:
+  plate_box:
+    type: box
+    size: [1.6, 1.2, 0.2]
+    center: [0, 0, 0]
+  hole_disk:
+    type: circle
+    radius: 0.2
+    center: [0, 0]
+    plane: xy
+  hole:
+    type: extrude
+    shape: hole_disk
+    axis: z
+    min: -0.3
+    max: 0.3
+  plate_shape:
+    type: difference
+    shapes: [plate_box, hole]
+  shaft_disk:
+    type: circle
+    radius: 0.15
+    center: [0, 0]
+    plane: xy
+  shaft:
+    type: extrude
+    shape: shaft_disk
+    axis: z
+    min: -0.6
+    max: 0.0
+  head_disk:
+    type: circle
+    radius: 0.3
+    center: [0, 0]
+    plane: xy
+  head:
+    type: extrude
+    shape: head_disk
+    axis: z
+    min: 0.0
+    max: 0.15
+  pin_shape:
+    type: union
+    shapes: [shaft, head]
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_pin:
+    type: rotate
+    shape: pin_shape
+    rotation_vector: [$pin_rx, $pin_ry, $pin_rz]
+  pin:
+    type: translate
+    shape: turned_pin
+    offset: [$pin_x, $pin_y, $pin_z]
+output: [plate, pin]
+constraints:
+  head_on_plate: {type: touch, face_a: plate_box/top, face_b: head/start}
+  pin_in_hole: {type: coaxial, face_a: hole/hole_disk, face_b: shaft/shaft_disk}

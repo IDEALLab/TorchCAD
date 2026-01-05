@@ -1,0 +1,47 @@
+name: assembly_full
+# Roof pod (after Waymo US11603048 Figs. 3, 6A, 7) at the end of the insertion:
+# 2 Al bars + 4 feet, SMC frame on the bars, SMC spider riser + lidar puck seated on the frame top (z = 0.115),
+# two 2FG7 grippers still pinching the riser seat plate edge (z = 0.25), from the rear (-x) and the front (+x).
+# The front gripper is the rear one turned 180 deg about z, so both offset flange boxes point up.
+# The fingers and housings come in over the spider legs: leg layout (phase, width) vs grasp clearance.
+
+import:
+  bars: parts/bars.yaml
+  frame: parts/frame.yaml
+  riser: parts/riser.yaml
+  grip:
+    file: parts/gripper_2fg7.yaml
+    params: {opening: 0.01, px: -0.154, py: 0.0, pz: 0.25, rx: 0.0, ry: 90.0, rz: 0.0}
+  grip2:
+    file: parts/gripper_2fg7.yaml
+    params: {opening: 0.01, px: 0.154, py: 0.0, pz: 0.25, rx: 0.0, ry: 90.0, rz: 180.0}
+
+bounds:
+  x: [-0.70, 0.52]
+  y: [-0.65, 0.65]
+  z: [-0.01, 0.45]
+  resolution: 384
+  batch_size: 1
+
+shapes:
+  # colour wrappers + placement: colours only come from shapes defined in this file
+  feet_c:   {type: translate, shape: bars.feet, offset: [0, 0, 0], color: royalblue}
+  bars_c:   {type: translate, shape: bars.bars, offset: [0, 0, 0], color: silver}
+  frame_c:  {type: translate, shape: frame.frame, offset: [0, 0, 0], color: forestgreen}
+  riser_c:  {type: translate, shape: riser.riser, offset: [0, 0, 0.115], color: lightgray}
+  lidar_c:  {type: translate, shape: riser.lidar, offset: [0, 0, 0.115], color: dimgray}
+  gripper_body_c:  {type: translate, shape: grip.body, offset: [0, 0, 0], color: darkorange}
+  fingers_c:       {type: translate, shape: grip.fingers, offset: [0, 0, 0], color: orange}
+  gripper2_body_c: {type: translate, shape: grip2.body, offset: [0, 0, 0], color: darkorange}
+  fingers2_c:      {type: translate, shape: grip2.fingers, offset: [0, 0, 0], color: orange}
+
+output:
+  feet: feet_c
+  bars: bars_c
+  frame: frame_c
+  riser: riser_c
+  lidar: lidar_c
+  gripper_body: gripper_body_c
+  fingers: fingers_c
+  gripper2_body: gripper2_body_c
+  fingers2: fingers2_c

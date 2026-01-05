@@ -1,0 +1,27 @@
+name: imported_flange_example
+
+# A real B-rep imported as a sparse-brick SDF: a bolted flange / collar
+# (io1-ug-214.stp) baked at the `normal` preset (eff 384^3, ~23k surface
+# bricks). Shows the importer on solid machined geometry — central bore,
+# stepped collar, and a ring of bolt holes.
+#
+# Re-bake your own with:
+#     torchcad import io1-ug-214.stp -o flange.safetensors          # normal
+#     torchcad import io1-ug-214.stp -o flange.safetensors -q fine  # 99.8%
+
+bounds:
+  # Matches the asset's baked bounding cube (lo/hi); far-field is box-extended
+  # so a little slack around the part is harmless.
+  x: [-49.0, 49.0]
+  y: [-33.0, 64.0]
+  z: [-49.0, 49.0]
+  resolution: 128
+  batch_size: 1
+
+shapes:
+  # The imported asset. No placement params — compose with translate/rotate/scale.
+  flange:
+    type: imported_sdf_lookup
+    asset: ./flange.safetensors
+
+output: flange

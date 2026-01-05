@@ -1,0 +1,1438 @@
+# Lidar optical module, US 8,836,922 Figs. 2 / 3B / 4 / 6 / 7, nominal rebuild.
+# Revision v3, 2026-10-16: rescaled to the patent's f = 120 mm lens.
+# Revision v4, 2026-10-16: mounts. Tx carrier 320 on a milled flat (Fig. 3B),
+# Rx block 230/690 with flex 680 + clamp 682 in a vertical channel, hung from
+# ears on the top face (Figs. 3A, 6A). No optical surface moved.
+# Revision v5, 2026-10-16: compaction. Mirror 224 / PCB plane moved down the
+# optical axis to tx_pocket_y = -10, Tx carrier and Rx block shortened, housing
+# 310 a frustum (Fig. 3B taper) with its axis offset from O, height -36..38.
+# Patent-style cutouts (Figs. 3A/3B, shape only): top opening of shared space
+# 340, lens window frame, two wall pockets, three bottom-rim notches.
+# v5 also adds mounting structure 360 (base disc + turntable under the housing,
+# coaxial with the housing axis = spin axis, Fig. 3A) and housing_lid_310 (top
+# cover with screw-head counterbores, Fig. 3A, numeral ours).
+# Lens, wall 244 / hole 226, plate 234 and pads did not move.
+# Full spec (datum frame, parameter table, paraxial derivation): README.md.
+# Datum O: on the spin axis z, at lens optical axis height. +y toward the lens,
+# +x toward the transmit block, +z up. Units mm, deg.
+#
+# TorchCAD params cannot reference other params. Every derived value is
+# therefore written as an expression of the params where it is used (no
+# numeric derived constants are inlined). Retuning a param needs no other edit.
+# Derived quantities and where they appear:
+#   XB  = $tx_seat_x - $tx_carrier_stop_depth - $pcb_220_length   laser 222b emitter x (68 - 8 - 29.4 = 30.6)
+#         (flat -> carrier slot end wall -> PCB +x edge -> emitter)
+#         -> offsets of pcb_220, laser_222a/b/c, mirror_224 (XB - $mirror_224_distance)
+#   ZB  = $tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2   PCB z centre (-30 + 2 + 28 = 0)
+#         (bay floor -> carrier slot floor -> PCB bottom edge -> centre)
+#         -> z offsets of pcb_220, laser_222a/b/c
+#   XD  = $rx_seat_x - $rx_block_230_seat_offset      detector 232b face x (-58.41 - 7.25 = -65.66)
+#         (housing step face -> block front shoulder -> 232b face)
+#   ZD  = $housing_310_z_max - $rx_block_230_flange_z detector 232b centre z (38 - 38 = 0)
+#         (housing top face -> block ear underside -> 232b centre)
+#         -> offsets of rx_block_230, flex_680, rx_clamp_682, detector_232a/b/c, aperture_234
+#   XF  = $detector_238_radius - sqrt(($detector_238_radius + $rx_flex_680_thickness)^2 - $rx_flex_680_z_half^2)
+#         local x of the block's curved face at the flex top edge (5.20): flex tail back face
+#   YIV = $lens_seat_shoulder_y + $lens_254_radius_x
+#         - sqrt($lens_254_radius_x^2 - ($lens_250_width/2)^2 - ($lens_250_height/2)^2 * $lens_254_radius_x / $lens_254_radius_z)
+#         lens inner vertex y (70.00): set by the inner-surface sag at the block corner
+#         -> offset of lens_250
+#   A1  = $lens_252_radius / sqrt(1 + $lens_252_conic)   outer ellipsoid x/z semi-axis (75.30 at k = -0.485)
+#   B1  = $lens_252_radius / (1 + $lens_252_conic)       outer ellipsoid y semi-axis (103.9 at k = -0.485)
+#   CZ  = sqrt($lens_254_radius_z * $lens_254_radius_x)  inner ellipsoid z semi-axis (400)
+#   THL = $laser_222_pitch / $pcb_228_edge_radius * 180 / pi      laser arc angle, deg
+#   THD = $detector_232_pitch / $detector_238_radius * 180 / pi   detector arc angle, deg
+#   HC  = ($housing_310_center_x, $housing_310_center_y)  housing axis in frame O (v5)
+#         -> translate of housing_310_frustum and of the outer-wall cutouts
+# Remaining numeric literals are fixed part dimensions or cut overshoots, not
+# derived values: laser box 2.0 x 1.0 x 2.0 (and its 1.0 half-length), lens
+# block margins (-3, +1), and 1 mm cut overshoots (also used as extra
+# length so open-ended cuts and the Tx beam channel overlap their neighbours).
+#
+# TorchCAD rejects params that no shape references. Optical-only params
+# (lens index, laser tilts, laser half-angle) are therefore referenced with a
+# zero weight ("+ 0 * $name") in a placement expression. They have no
+# geometric effect. The ray tracer reads them from this params block.
+# Simplification (user decision): laser boxes and detector pads are
+# axis-aligned (tilt not modeled; laser boxes turn only by their tolerances). v4: the block +x face is the concave
+# focal-surface cylinder (690/638), pads still axis-aligned boxes.
+
+name: lidar_module
+
+bounds:
+  x: [-84.0, 98.0]                # v5: base disc 360 x 7 +- 88 (housing 7 +- 83, was [-105, 105]), 3 mm margin
+  y: [-69.0, 113.0]               # v5: base disc 360 y 22 +- 88 (housing -61..82, was [-105, 85])
+  z: [-53.0, 50.0]                # v5: base disc bottom -50, flex 680 tail top 47 (was [-50, 56])
+  resolution: 384
+  batch_size: 1
+
+params:
+  # ---- Housing 310 (datum O) ----
+  housing_310_radius_top: 83.0    # mm, housing axis, outer radius at the top face (v5, was a cylinder of radius 100)
+  housing_310_radius_bottom: 73.0 # mm, housing axis, outer radius at the bottom face (v5, 0.88 x top, Fig. 3B taper)
+  housing_310_center_x: 7.0       # mm, O, housing (frustum) axis x (v5, axis offset from the optical datum O)
+  housing_310_center_y: 22.0      # mm, O, housing (frustum) axis y (v5)
+  housing_310_z_min: -36.0        # mm, O, bottom face (was -45)
+  housing_310_z_max: 38.0         # mm, O, top face (was 45)
+  housing_310_front_y: 82.0       # mm, O, flat front face, flush with lens outer vertex
+  cavity_240_x_half: 29.5         # mm, O, shared space half-width in x (was 26, widened 2026-10-16 so lens-rim returns clear the seat corner)
+  cavity_240_y_min: -22.0         # mm, O, shared space back wall (was -30, mirror lowest point y = -17.1)
+  cavity_240_z_half: 21.5         # mm, O, shared space half-height (was 19, then 21)
+  lens_seat_shoulder_y: 68.9255   # mm, O, lens seat shoulder. was 68.27, moved forward onto the lens flat (inner vertex stays at y = 70.0)
+  lens_seat_datum_x: -30.0        # mm, O, v5 lens pocket -x wall = lens_seat_datum_wall (face lens_250 -x side touches it; was symmetric +-30.5)
+  lens_seat_width: 61.0           # mm, lens_seat_datum_x, lens pocket width in x (free +x side, 1.0 clearance)
+  lens_seat_z_half: 22.5          # mm, optical axis, rectangular lens pocket half-height (was 20.5)
+  lens_seat_datum_z: -22.0        # mm, O, lens pocket floor = lens z datum (lens bottom face rests on it; was -lens_seat_z_half)
+  tx_pocket_y: -10.0              # mm, O, mid-plane of the beam channel and of the milled flat (was 5). Nominal PCB plane; v5 the PCB y itself follows the datum chain TY
+  tx_pocket_width: 5.0            # mm, tx_pocket_y, beam channel width and carrier card slot width in y
+  tx_pocket_x_min: 25.0           # mm, O, beam channel start (joins the cavity, beam path open)
+  tx_pocket_z_min: -30.0          # mm, O, Tx bay floor and beam channel floor (both open to the top), carrier bottom rests here
+  # v4 Tx bay (Fig. 3B): milled flat on the +x outer wall + carrier bay
+  tx_seat_x: 68.0                 # mm, O, milled flat on the +x outer wall, carrier flange seats here (was 95)
+  tx_flat_y_half: 20.0            # mm, tx_pocket_y, half-width of the milled flat (full height)
+  tx_bay_x_clearance: 1.0         # mm, carrier inner end, gap to the bay inner wall
+  tx_bay_datum_y: -18.0           # mm, O, v5 Tx bay -y wall = tx_bay_datum_wall (carrier -y side face touches it; replaces the symmetric tx_bay_y_clearance 0.5)
+  tx_bay_width: 17.0              # mm, tx_bay_datum_y, Tx bay width in y (free +y side, 1.0 clearance)
+  rx_pocket_y: 25.0               # mm, O, inner Rx channel section (window) center in y
+  rx_channel_datum_y: 45.0        # mm, O, v5 outer Rx channel +y wall = rx_channel_datum_wall (block +y side face touches it; was symmetric 25 +- 22)
+  rx_pocket_width: 44.0           # mm, rx_channel_datum_y, outer Rx channel width in y (free -y side, 4.0 clearance)
+  rx_pocket_z_min: -30.0          # mm, O, outer Rx channel floor (open to the top and to the -x wall), block hangs 3 mm above it
+  # v4 Rx channel (Fig. 3A): outer section holds the block, inner section = window to the cavity
+  rx_seat_x: -58.41               # mm, O, step face between outer and inner channel section (faces -x), block front shoulder registers here
+  rx_window_y_half: 13.0          # mm, rx_pocket_y, inner section half-width (return bundle at x = -25 spans y +-10.8)
+  rx_window_z_half: 26.5          # mm, z = 0, inner section half-height (return rays |z| <= 20.6, plate 234 outline +-26 fits)
+  wall_244_y: 25.0                # mm, O, surface 242 crosses the optical axis here
+  wall_244_angle: 45.0            # deg, about z, surface 242 normal (-1, 1, 0)/sqrt2
+  wall_244_thickness: 2.0         # mm, surface 242, plate behind 242 (toward -y/+x)
+  wall_244_width: 86.0            # mm, in-plane, closes both cavity side walls
+  wall_244_height: 43.0           # mm, z, spans the cavity (was 38, then 42)
+  aperture_226_diameter: 6.0      # mm, axis point of 242, exit hole, axis along y
+  # v5 patent-style cutouts (Figs. 3A/3B), shape only, no fasteners
+  housing_310_cutout_top_y_max: 58.0          # mm, O, shared space 340 top opening ends here toward the lens (bridge over the lens seat)
+  housing_310_cutout_top_corner_radius: 8.0   # mm, top opening corner radius (footprint x +-cavity_240_x_half, y cavity_240_y_min..top_y_max)
+  housing_310_cutout_frame_margin: 4.0        # mm, lens pocket edge, lens window frame recess margin on each side
+  housing_310_cutout_frame_depth: 2.0         # mm, front flat, lens window frame recess depth toward -y
+  housing_310_cutout_pocket_angle: 35.0       # deg, about the housing axis from -y, two wall pockets at +- this angle
+  housing_310_cutout_pocket_width: 14.0       # mm, pocket width (tangential), ends rounded with half of it
+  housing_310_cutout_pocket_z_min: -26.0      # mm, O, pocket bottom end (incl. rounding)
+  housing_310_cutout_pocket_z_max: 28.0       # mm, O, pocket top end (incl. rounding)
+  housing_310_cutout_pocket_depth: 3.0        # mm, outer wall, pocket depth (radial, follows the taper)
+  housing_310_cutout_notch_angle: 20.0        # deg, about the housing axis from -y, notches at 0 and +- this angle
+  housing_310_cutout_notch_radius: 4.0        # mm, bottom-rim half-cylinder notch radius (centre on the bottom face)
+  housing_310_cutout_notch_depth: 8.0         # mm, bottom radius, notch depth toward the axis
+
+  # ---- Mounting structure 360 (v5, Fig. 3A): coaxial with the housing axis = spin axis ----
+  mounting_structure_360_turntable_overhang: 5.0   # mm, housing_310_radius_bottom, turntable radius beyond the housing bottom radius
+  mounting_structure_360_turntable_thickness: 6.0  # mm, housing_310_z_min, turntable top = housing bottom face
+  mounting_structure_360_base_overhang: 15.0       # mm, housing_310_radius_bottom, lower disc radius beyond the housing bottom radius
+  mounting_structure_360_base_thickness: 8.0       # mm, turntable underside, lower disc thickness
+
+  # ---- Housing lid 310 (v5, Fig. 3A top cover, numeral ours; outline = housing top face) ----
+  housing_lid_310_thickness: 6.0          # mm, housing_310_z_max, lid thickness (underside on the top face)
+  housing_lid_310_clearance: 0.5          # mm, recess clearance around the Rx ears and the flex tail
+  housing_lid_310_bore_circle_radius: 72.0  # mm, housing axis, counterbore pitch-circle radius
+  housing_lid_310_bore_angle: 45.0        # deg, about the housing axis from +x, first of 4 counterbores (90 deg pitch)
+  housing_lid_310_bore_diameter: 6.0      # mm, screw-head counterbore diameter (no holes into the housing)
+  housing_lid_310_bore_depth: 1.5         # mm, lid top face, counterbore depth
+
+  # ---- Transmit carrier 320 (v4, local origin = flange contact face at (tx_seat_x, tx_pocket_y, tx_pocket_z_min)) ----
+  tx_carrier_inner_x: 42.0        # mm, O, carrier inner (-x) end (was 58; clear of the lasers at x <= 32.6, beams go -x)
+  tx_carrier_y_half: 8.0          # mm, carrier centre, carrier body half-width in y (carrier centre y = tx_bay_datum_y + this)
+  tx_carrier_slot_datum_y: -0.8   # mm, carrier centre, v5 card slot -y wall = tx_slot_datum_wall (PCB -y face touches it; slot width tx_pocket_width, free +y side 3.4)
+  tx_carrier_height: 68.0         # mm, tx_pocket_z_min, carrier body height (top flush with the housing top at 38, was 75)
+  tx_carrier_stop_depth: 8.0      # mm, tx_seat_x, flange contact face to the card slot end wall (PCB +x edge stop, x = 60, was 20)
+  tx_carrier_floor_thickness: 2.0 # mm, tx_pocket_z_min, card slot floor height (PCB bottom edge at z = -28)
+  tx_carrier_flange_thickness: 3.0  # mm, tx_seat_x, flange plate thickness toward +x
+  tx_carrier_flange_y_half: 14.0  # mm, carrier centre, flange half-width (wider than the bay, inside the flat 20)
+  tx_carrier_flange_z_margin: 6.0 # mm, tx_pocket_z_min, flange reaches below the bay floor (sits on the flat)
+
+  # ---- Transmit block 220 (local origin = laser 222b emitter) ----
+  pcb_220_length: 29.3722            # mm, carrier slot end wall, +x edge to 222b emitter (222b at x = 68 - 8 - 29.4 = 30.6) (3D tune 2026-11-24, was 29.4)
+  pcb_220_thickness: 1.6          # mm, slot datum wall, PCB thickness
+  pcb_220_datum_offset: 0.8       # mm, PCB -y (datum) face, emitter plane lies this far toward +y (TY = slot datum wall + this; was thickness / 2)
+  pcb_220_height: 56.0            # mm, z, PCB extent, centered on z = 0
+  pcb_228_edge_radius: 17014.6446      # mm, 222b emitter, edge arc radius, center at -x (tuned 2026-10-16, was 181.0) (3D tune 2026-11-24, was 453.0)
+  laser_222_pitch: 21.5766          # mm, 222b, arc length to 222a (+z) and 222c (-z) (tuned 2026-10-16, was 21.1) (3D tune 2026-11-24, was 21.42)
+  laser_222_tilt_a: 18.5171         # deg, PCB normal (y), chief ray tilt toward -z (tracer only, tuned 2026-10-16, was 17.8) (3D tune 2026-11-24, was 18.21)
+  laser_222_tilt_b: 0.0           # deg, PCB normal (y), chief ray tilt (tracer only)
+  laser_222_tilt_c: -18.5171        # deg, PCB normal (y), chief ray tilt toward +z (tracer only, tuned 2026-10-16, was -17.8) (3D tune 2026-11-24, was -18.21)
+  laser_222_half_angle: 1.5       # deg, chief ray, beam cone half-angle (tracer only)
+  mirror_224_distance: 30.6278       # mm, 222b emitter, emitter to mirror center along -x (was 45.6 = 5 + 40.6, now -10 + 40.6) (3D tune 2026-11-24, was 30.6)
+  mirror_224_angle: 45.0          # deg, about z, reflective face normal (1, 1, 0)/sqrt2
+  mirror_224_width: 16.0          # mm, in-plane
+  mirror_224_height: 28.0         # mm, z (was 22, beams 35 mm from 226 instead of 20)
+  mirror_224_thickness: 2.0       # mm, behind the face
+
+  # ---- Receive block 230 = patent block housing 690 (local origin = detector 232b active-face center) ----
+  rx_block_230_seat_offset: 7.2458  # mm, 232b face, block front shoulder lies this far toward +x (232b at x = -58.41 - 7.25 = -65.66; replaces rx_pocket_x_stop + rx_block_230_depth, tuned value kept) (3D tune 2026-11-24, was 7.25)
+  rx_block_230_length: 16.0       # mm, front shoulder, block length toward -x (back face at x = -74.41, was 30)
+  rx_block_230_flange_z: 38.0     # mm, 232b centre, ear underside height (ears rest on the top face z = 38, was 45)
+  rx_block_230_ear_y_half: 30.0   # mm, block centre, ear plate half-width (> block half-width + free-side clearance 24)
+  rx_block_230_ear_length: 16.0   # mm, front shoulder, ear plate length toward -x (was 20, = block length)
+  rx_block_230_ear_thickness: 4.0 # mm, ear underside, ear plate thickness
+  rx_block_230_ear_hole_diameter: 3.4  # mm, plain M3 clearance holes in the ears (no screws modeled)
+  rx_block_230_ear_hole_inset: 3.0     # mm, ear plate side edge, hole centre inset (v5, holes at block centre +-27, was channel/ear midpoint +-26)
+  rx_block_230_y_half: 20.0       # mm, block centre, block half-width (block centre y = rx_channel_datum_y - this)
+  rx_block_230_z_half: 27.0       # mm, z = 0, block bottom face below the 232b centre (3 mm above the channel floor)
+  rx_flex_680_thickness: 1.0      # mm, flexible substrate 680 thickness (real flex about 0.2, thickened for 0.5 mm voxels)
+  rx_flex_680_y_half: 6.0         # mm, rx_pocket_y, flex half-width on the curved face
+  rx_flex_680_z_half: 26.0        # mm, z = 0, flex half-height on the curved face (tail starts above)
+  rx_flex_680_tail_above: 5.0     # mm, ear top face, flex tail end above the ears
+  rx_clamp_682_thickness: 2.0     # mm, flex front face, clamping piece thickness (numeral 682 is ours)
+  rx_clamp_682_y_half: 8.0        # mm, rx_pocket_y, clamp half-width = block trough half-width
+  rx_clamp_682_window_y_half: 3.0 # mm, rx_pocket_y, clamp window half-width over the pads
+  rx_clamp_682_window_z_half: 23.0  # mm, z = 0, clamp window half-height (pads span +-21.0)
+  detector_238_radius: 52.6205       # mm, 232b face, focal surface radius, center at +x (tuned 2026-10-16 by curvature scan, final, was 181.0). Clamp back face and flex front face; block curved face 638 = radius + flex thickness (3D tune 2026-11-24, was 56.6)
+  detector_232_pitch: 20.5199       # mm, 232b, arc length to 232a (+z) and 232c (-z) (tuned 2026-10-16, was 21.1) (3D tune 2026-11-24, was 20.46)
+  detector_232_size: 2.0          # mm, square active pad side (y and z)
+  detector_232_thickness: 4.0     # mm, pad box depth in x, +x face on the arc, back sunk into flex 680 and block 690 (was 3.0)
+  aperture_234_distance: 8.0      # mm, 232b face, plate 234 sits this far toward +x
+  aperture_234_width: 10.0        # mm, rx_pocket_y, filtering window extent in y
+  aperture_234_height: 46.0       # mm, z = 0, filtering window extent in z (passes all 3 detector cones)
+  aperture_234_thickness: 1.5     # mm, plate thickness in x (back face = block front shoulder, local x 7.25)
+  aperture_234_plate_y_half: 10.0 # mm, rx_pocket_y, plate outline half-width (was rx_block_230_y_half; sits in the 13 mm inner channel)
+  aperture_234_plate_z_half: 26.0 # mm, z = 0, plate outline half-height (was rx_block_230_z_half)
+
+  # ---- Lens 250 (local origin = inner vertex on the optical axis) ----
+  lens_250_width: 60.0            # mm, x, rectangular outline
+  lens_250_datum_offset: 30.0     # mm, lens -x (datum) face, optical axis lies this far toward +x (width / 2: centred)
+  lens_250_rim_width: 0.65        # mm, band where the back is ground flat (shoulder band 0.5 + 0.15 clearance to the cavity walls; no open ray meets it)
+  lens_250_height: 44.0           # mm, z, rectangular outline (v3 final: 44, was 40, avoids TIR at the top face)
+  lens_250_thickness: 12.0        # mm, inner vertex to outer vertex
+  lens_250_index: 1.51            # -, BK7 at 905 nm (tracer only)
+  lens_252_radius: 53.5           # mm, outer (aspheric) surface 252 vertex radius, convex outside
+  lens_252_conic: -0.485          # -, conic constant k of surface 252 (k = 0 sphere) (tuned 2026-10-16, was -0.5)
+  lens_254_radius_x: 400.0        # mm, inner (toroidal) surface 254 vertex radius in xy, concave inside
+  lens_254_radius_z: 400.0        # mm, inner surface 254 vertex radius in yz
+
+  # Tolerance deviations (../lidar-module-3d/lidar3d.py TOLERANCES), all 0 = nominal. mm, and deg for turns.
+  # A datum face turns about a pivot on it, at the centre of its nominal contact patch: _angle about z (as 2D),
+  # _tilt about its other in-face axis, _tilt_x / _tilt_y about x / y. A cut with several datum faces is a box
+  # intersected with one big box per face (exact: the same field at nominal). Its own face then moves out by
+  # 5 mm per degree of turn (0 at nominal), so the big box's turned face is the surface on both sides of the pivot.
+  # housing 310
+  tx_flat_angle: 0.0              # deg, milled flat, about z (pivot: carrier centre y, mid height)
+  tx_flat_tilt: 0.0               # deg, milled flat, about y
+  tx_bay_datum_angle: 0.0         # deg, Tx bay datum wall, about z
+  tx_bay_datum_tilt: 0.0          # deg, Tx bay datum wall, about x
+  tx_bay_floor_z: 0.0             # mm, Tx bay floor (carrier bottom rests on it), shift in z
+  tx_bay_floor_tilt_x: 0.0        # deg, Tx bay floor, about x
+  tx_bay_floor_tilt_y: 0.0        # deg, Tx bay floor, about y
+  rx_step_angle: 0.0              # deg, Rx step face, about z
+  rx_step_tilt: 0.0               # deg, Rx step face, about y
+  rx_channel_datum_angle: 0.0     # deg, Rx channel datum wall, about z
+  rx_channel_datum_tilt: 0.0      # deg, Rx channel datum wall, about x
+  housing_top_z: 0.0              # mm, housing top face under the Rx ears, shift in z (moves the frustum with it)
+  housing_top_tilt_x: 0.0         # deg, housing top face, about x (pivot: Rx ear contact centre, turns the frustum with it)
+  housing_top_tilt_y: 0.0         # deg, housing top face, about y
+  lens_shoulder_angle: 0.0        # deg, lens seat shoulder, about z
+  lens_shoulder_tilt: 0.0         # deg, lens seat shoulder, about x
+  lens_datum_angle: 0.0           # deg, lens pocket datum wall, about z
+  lens_datum_tilt: 0.0            # deg, lens pocket datum wall, about y
+  lens_floor_tilt_x: 0.0          # deg, lens pocket floor (lens_seat_datum_z), about x
+  lens_floor_tilt_y: 0.0          # deg, lens pocket floor, about y
+  wall_244_tilt: 0.0              # deg, surface 242, about its in-plane axis (1, 1, 0)/sqrt2 through the axis point
+  aperture_226_x: 0.0             # mm, hole 226 centre, shift in x
+  # Tx carrier 320
+  tx_flange_angle: 0.0            # deg, flange contact face, about z
+  tx_flange_tilt: 0.0             # deg, flange contact face, about y
+  tx_slot_end_angle: 0.0          # deg, card slot end wall, about z
+  tx_slot_end_tilt: 0.0           # deg, card slot end wall, about y
+  tx_slot_datum_angle: 0.0        # deg, card slot datum wall, about z
+  tx_slot_datum_tilt: 0.0         # deg, card slot datum wall, about x
+  tx_slot_floor_z: 0.0            # mm, card slot floor (PCB bottom edge rests on it), shift in z
+  tx_slot_floor_tilt_x: 0.0       # deg, card slot floor, about x
+  tx_slot_floor_tilt_y: 0.0       # deg, card slot floor, about y
+  # lasers 222 (in the PCB frame, about the emitter) and mirror 224. Names and signs as in 2D, whose plane is the
+  # fan: 2D +y (along edge 228) is 3D -z, so _y shifts toward -z and _angle turns about -y (in the fan plane);
+  # _z (normal to the PCB, y) and _tilt (about z) are the 3D-only moves out of the fan.
+  laser_222a_x: 0.0               # mm, along x
+  laser_222a_y: 0.0               # mm, along -z (2D: along edge 228)
+  laser_222a_z: 0.0               # mm, along y
+  laser_222a_angle: 0.0           # deg, about -y (2D: in-plane turn)
+  laser_222a_tilt: 0.0            # deg, about z
+  laser_222b_x: 0.0
+  laser_222b_y: 0.0
+  laser_222b_z: 0.0
+  laser_222b_angle: 0.0
+  laser_222b_tilt: 0.0
+  laser_222c_x: 0.0
+  laser_222c_y: 0.0
+  laser_222c_z: 0.0
+  laser_222c_angle: 0.0
+  laser_222c_tilt: 0.0
+  mirror_224_tilt: 0.0            # deg, reflective face, about its in-plane axis (1, -1, 0)/sqrt2 through its centre
+  # Rx block 230: pads (in the block frame) and plate 234
+  detector_232a_s: 0.0            # mm, along the arc of surface 238, in the fan (as 2D)
+  detector_232a_z: 0.0            # mm, along y (out of the fan)
+  detector_232b_s: 0.0
+  detector_232b_z: 0.0
+  detector_232c_s: 0.0
+  detector_232c_z: 0.0
+  aperture_234_y: 0.0             # mm, filtering window centre, shift in y
+  # lens 250
+  lens_250_rim_offset: 0.0        # mm, ground back flat, moved this far toward -y (away from the inner vertex)
+
+  # Pose of each seated part (its riders take the same pose): shift in mm, rotation vector in degrees about the
+  # part's origin. 0 = nominal. The constraints below say where the parts rest (solve them for these).
+  tx_carrier_320_x: 0.0
+  tx_carrier_320_y: 0.0
+  tx_carrier_320_z: 0.0
+  tx_carrier_320_rx: 0.0
+  tx_carrier_320_ry: 0.0
+  tx_carrier_320_rz: 0.0
+  pcb_220_x: 0.0
+  pcb_220_y: 0.0
+  pcb_220_z: 0.0
+  pcb_220_rx: 0.0
+  pcb_220_ry: 0.0
+  pcb_220_rz: 0.0
+  rx_block_230_x: 0.0
+  rx_block_230_y: 0.0
+  rx_block_230_z: 0.0
+  rx_block_230_rx: 0.0
+  rx_block_230_ry: 0.0
+  rx_block_230_rz: 0.0
+  lens_250_x: 0.0
+  lens_250_y: 0.0
+  lens_250_z: 0.0
+  lens_250_rx: 0.0
+  lens_250_ry: 0.0
+  lens_250_rz: 0.0
+
+shapes:
+  # ===================== Housing 310 (built in frame O) =====================
+  # v5: frustum (Fig. 3B taper) = loft of two concentric circles. Linear SDF blend of
+  # |p| - r_bottom and |p| - r_top = |p| - r(z): the zero set is the exact frustum.
+  # Built about its own axis (local origin on the axis), then moved to HC.
+  housing_310_circle_bottom:
+    type: circle
+    radius: $housing_310_radius_bottom
+    center: [0, 0]
+    plane: xy
+  housing_310_circle_top:
+    type: circle
+    radius: $housing_310_radius_top
+    center: [0, 0]
+    plane: xy
+  # v5 named faces: housing_top_face = z_max cap, housing_bottom_face = z_min cap.
+  housing_310_frustum_local:
+    type: loft
+    shape_start: housing_310_circle_bottom
+    shape_end: housing_310_circle_top
+    axis: z
+    min: $housing_310_z_min
+    max: $housing_310_z_max
+  housing_310_frustum:
+    type: translate
+    shape: housing_310_frustum_local
+    offset: [$housing_310_center_x, $housing_310_center_y, 0]
+  # half-space y > front_y (big box, 1 mm overshoot beyond the frustum)
+  housing_310_front_cut:
+    type: box
+    min: ["$housing_310_center_x - $housing_310_radius_top - 1", $housing_310_front_y, "$housing_310_z_min - 1"]
+    max: ["$housing_310_center_x + $housing_310_radius_top + 1", "$housing_310_center_y + $housing_310_radius_top + 1", "$housing_310_z_max + 1"]
+  # shared space 240, from back wall up to the lens seat shoulder
+  cavity_240:
+    type: box
+    min: ["-$cavity_240_x_half", $cavity_240_y_min, "-$cavity_240_z_half"]
+    max: [$cavity_240_x_half, "$lens_seat_shoulder_y + 5 * (abs($lens_shoulder_angle) + abs($lens_shoulder_tilt))", $cavity_240_z_half]
+  # rectangular lens pocket from the shoulder through the front face (+1 overshoot)
+  # v5 named faces: lens_seat_shoulder = min y face (y = lens_seat_shoulder_y, ring outside the cavity),
+  # lens_seat_datum_wall = min x face (x = lens_seat_datum_x). The +x wall keeps the 1.0 clearance.
+  # Tolerances: the datum faces are those of the big boxes lens_shoulder (front), lens_datum (left), lens_floor (bottom).
+  lens_seat:
+    type: box
+    min:
+      - "$lens_seat_datum_x - 5 * (abs($lens_datum_angle) + abs($lens_datum_tilt))"
+      - "$lens_seat_shoulder_y - 5 * (abs($lens_shoulder_angle) + abs($lens_shoulder_tilt))"
+      - "$lens_seat_datum_z - 5 * (abs($lens_floor_tilt_x) + abs($lens_floor_tilt_y))"
+    max: ["$lens_seat_datum_x + $lens_seat_width", "$housing_310_front_y + 1", $lens_seat_z_half]
+  lens_shoulder:  # pivot frame: front face through the pivot (lens centre on the shoulder)
+    type: box
+    min: [-250, 0, -250]
+    max: [250, 250, 250]
+  lens_shoulder_turned:
+    type: rotate
+    shape: lens_shoulder
+    rotation_vector: [$lens_shoulder_tilt, 0, $lens_shoulder_angle]
+  lens_shoulder_placed:
+    type: translate
+    shape: lens_shoulder_turned
+    offset: ["$lens_seat_datum_x + $lens_250_datum_offset", $lens_seat_shoulder_y, "$lens_seat_datum_z + $lens_250_height / 2"]
+  lens_datum:  # pivot frame: left face through the pivot (mid lens side face)
+    type: box
+    min: [0, -250, -250]
+    max: [250, 250, 250]
+  lens_datum_turned:
+    type: rotate
+    shape: lens_datum
+    rotation_vector: [0, $lens_datum_tilt, $lens_datum_angle]
+  lens_datum_placed:
+    type: translate
+    shape: lens_datum_turned
+    offset: [$lens_seat_datum_x, "$lens_seat_shoulder_y + 2.25", "$lens_seat_datum_z + $lens_250_height / 2"]
+  lens_floor:  # pivot frame: bottom face through the pivot (mid lens bottom face)
+    type: box
+    min: [-250, -250, 0]
+    max: [250, 250, 250]
+  lens_floor_turned:
+    type: rotate
+    shape: lens_floor
+    rotation_vector: [$lens_floor_tilt_x, $lens_floor_tilt_y, 0]
+  lens_floor_placed:
+    type: translate
+    shape: lens_floor_turned
+    offset: ["$lens_seat_datum_x + $lens_250_datum_offset", "$lens_seat_shoulder_y + 4", $lens_seat_datum_z]
+  lens_pocket:
+    type: intersection
+    shapes: [lens_seat, lens_shoulder_placed, lens_datum_placed, lens_floor_placed]
+  # ---- Tx bay (v4, Fig. 3B front left) ----
+  # milled flat on the +x outer wall: cut x > tx_seat_x over |y - tx_pocket_y| < tx_flat_y_half, full height
+  # v5 named face: tx_flat_face = min x face (x = tx_seat_x).
+  tx_flat:
+    type: box
+    min: [$tx_seat_x, "$tx_pocket_y - $tx_flat_y_half", "$housing_310_z_min - 1"]
+    max: ["$housing_310_center_x + $housing_310_radius_top + 1", "$tx_pocket_y + $tx_flat_y_half", "$housing_310_z_max + 1"]
+  tx_flat_to_pivot:  # flat tolerances: turn about the flange contact centre (carrier centre y, mid height)
+    type: translate
+    shape: tx_flat
+    offset: ["-$tx_seat_x", "-($tx_bay_datum_y + $tx_carrier_y_half)", "-($housing_310_z_min + $housing_310_z_max) / 2"]
+  tx_flat_turned:
+    type: rotate
+    shape: tx_flat_to_pivot
+    rotation_vector: [0, $tx_flat_tilt, $tx_flat_angle]
+  tx_flat_placed:
+    type: translate
+    shape: tx_flat_turned
+    offset: [$tx_seat_x, "$tx_bay_datum_y + $tx_carrier_y_half", "($housing_310_z_min + $housing_310_z_max) / 2"]
+  # carrier bay: from 1 mm inside the carrier inner end out through the flat, open to the top.
+  # Floor at tx_pocket_z_min = carrier bottom datum.
+  # v5 named faces: tx_bay_datum_wall = min y face (y = tx_bay_datum_y), tx_bay_floor = min z face
+  # (z = tx_pocket_z_min). The +y wall keeps the 1.0 clearance.
+  # Tolerances: the datum faces are those of the big boxes tx_bay_datum (front) and tx_bay_floor (bottom).
+  tx_bay:
+    type: box
+    min:
+      - "$tx_carrier_inner_x - $tx_bay_x_clearance"
+      - "$tx_bay_datum_y - 5 * (abs($tx_bay_datum_angle) + abs($tx_bay_datum_tilt))"
+      - "$tx_pocket_z_min + $tx_bay_floor_z - 5 * (abs($tx_bay_floor_tilt_x) + abs($tx_bay_floor_tilt_y))"
+    max: ["$housing_310_center_x + $housing_310_radius_top + 1", "$tx_bay_datum_y + $tx_bay_width", "$housing_310_z_max + 1"]
+  tx_bay_datum:  # pivot frame: front face through the pivot (carrier side face centre)
+    type: box
+    min: [-250, 0, -250]
+    max: [250, 250, 250]
+  tx_bay_datum_turned:
+    type: rotate
+    shape: tx_bay_datum
+    rotation_vector: [$tx_bay_datum_tilt, 0, $tx_bay_datum_angle]
+  tx_bay_datum_placed:
+    type: translate
+    shape: tx_bay_datum_turned
+    offset: ["($tx_carrier_inner_x + $tx_seat_x) / 2", $tx_bay_datum_y, "($tx_pocket_z_min + $housing_310_z_max) / 2"]
+  tx_bay_floor:  # pivot frame: bottom face through the pivot (carrier bottom face centre)
+    type: box
+    min: [-250, -250, 0]
+    max: [250, 250, 250]
+  tx_bay_floor_turned:
+    type: rotate
+    shape: tx_bay_floor
+    rotation_vector: [$tx_bay_floor_tilt_x, $tx_bay_floor_tilt_y, 0]
+  tx_bay_floor_placed:
+    type: translate
+    shape: tx_bay_floor_turned
+    offset: ["($tx_carrier_inner_x + $tx_seat_x) / 2", "$tx_bay_datum_y + $tx_carrier_y_half", "$tx_pocket_z_min + $tx_bay_floor_z"]
+  tx_bay_cut:
+    type: intersection
+    shapes: [tx_bay, tx_bay_datum_placed, tx_bay_floor_placed]
+  # narrow beam channel: from tx_pocket_x_min (joins the cavity) into the bay (ends at the carrier
+  # inner end, i.e. tx_bay_x_clearance inside the bay), open to the top. Holds the free PCB end and lasers.
+  tx_pocket:
+    type: box
+    min: [$tx_pocket_x_min, "$tx_pocket_y - $tx_pocket_width / 2", $tx_pocket_z_min]
+    max: [$tx_carrier_inner_x, "$tx_pocket_y + $tx_pocket_width / 2", "$housing_310_z_max + 1"]
+  # ---- Rx channel (v4, Fig. 3A) ----
+  # outer section: holds block 690, open to the -x outer wall and to the top, ends at the step face rx_seat_x
+  # v5 named faces: rx_channel_datum_wall = max y face (y = rx_channel_datum_y). rx_step_face = the
+  # ring left at x = rx_seat_x between this cut and rx_window. The -y wall keeps the 4.0 clearance.
+  # Tolerances: the datum faces are those of the big boxes rx_step (right) and rx_channel_datum (back).
+  rx_pocket:
+    type: box
+    min: ["$housing_310_center_x - $housing_310_radius_top - 1", "$rx_channel_datum_y - $rx_pocket_width", $rx_pocket_z_min]
+    max:
+      - "$rx_seat_x + 5 * (abs($rx_step_angle) + abs($rx_step_tilt))"
+      - "$rx_channel_datum_y + 5 * (abs($rx_channel_datum_angle) + abs($rx_channel_datum_tilt))"
+      - "$housing_310_z_max + 1"
+  rx_step:  # pivot frame: right face through the pivot (block shoulder centre)
+    type: box
+    min: [-250, -250, -250]
+    max: [0, 250, 250]
+  rx_step_turned:
+    type: rotate
+    shape: rx_step
+    rotation_vector: [0, $rx_step_tilt, $rx_step_angle]
+  rx_step_placed:
+    type: translate
+    shape: rx_step_turned
+    offset: [$rx_seat_x, "$rx_channel_datum_y - $rx_block_230_y_half", "(2 * $housing_310_z_max - $rx_block_230_flange_z - $rx_block_230_z_half) / 2"]
+  rx_channel_datum:  # pivot frame: back face through the pivot (contact centre: the outer wall trims the block side)
+    type: box
+    min: [-250, -250, -250]
+    max: [250, 0, 250]
+  rx_channel_datum_turned:
+    type: rotate
+    shape: rx_channel_datum
+    rotation_vector: [$rx_channel_datum_tilt, 0, $rx_channel_datum_angle]
+  rx_channel_datum_placed:
+    type: translate
+    shape: rx_channel_datum_turned
+    offset: ["$rx_seat_x - 5", $rx_channel_datum_y, "(2 * $housing_310_z_max - $rx_block_230_flange_z - $rx_block_230_z_half) / 2"]
+  rx_cut:
+    type: intersection
+    shapes: [rx_pocket, rx_step_placed, rx_channel_datum_placed]
+  # inner section: narrower window from the step face to the cavity -x face (1 mm overlap).
+  # The ring left between the two sections at x = rx_seat_x is the step face (faces -x).
+  rx_window:
+    type: box
+    min: ["$rx_seat_x - 5 * (abs($rx_step_angle) + abs($rx_step_tilt))", "$rx_pocket_y - $rx_window_y_half", "-$rx_window_z_half"]
+    max: ["-$cavity_240_x_half + 1", "$rx_pocket_y + $rx_window_y_half", $rx_window_z_half]
+  # ---- v5 patent-style cutouts (Figs. 3A/3B), shape only ----
+  # (a) shared space 340 open to the top (Fig. 3B): rounded rectangle over the cavity footprint,
+  # from 1 mm inside the cavity roof through the top face. Stops at top_y_max so the roof
+  # bridge over the lens seat (and the top shoulder band) stays.
+  top_340_box_x:
+    type: box
+    min: ["-$cavity_240_x_half", "$cavity_240_y_min + $housing_310_cutout_top_corner_radius", "$cavity_240_z_half - 1"]
+    max: [$cavity_240_x_half, "$housing_310_cutout_top_y_max - $housing_310_cutout_top_corner_radius", "$housing_310_z_max + 1"]
+  top_340_box_y:
+    type: box
+    min: ["-$cavity_240_x_half + $housing_310_cutout_top_corner_radius", $cavity_240_y_min, "$cavity_240_z_half - 1"]
+    max: ["$cavity_240_x_half - $housing_310_cutout_top_corner_radius", $housing_310_cutout_top_y_max, "$housing_310_z_max + 1"]
+  top_340_corner_c1:
+    type: circle
+    radius: $housing_310_cutout_top_corner_radius
+    center: ["-$cavity_240_x_half + $housing_310_cutout_top_corner_radius", "$cavity_240_y_min + $housing_310_cutout_top_corner_radius"]
+    plane: xy
+  top_340_corner_c2:
+    type: circle
+    radius: $housing_310_cutout_top_corner_radius
+    center: ["$cavity_240_x_half - $housing_310_cutout_top_corner_radius", "$cavity_240_y_min + $housing_310_cutout_top_corner_radius"]
+    plane: xy
+  top_340_corner_c3:
+    type: circle
+    radius: $housing_310_cutout_top_corner_radius
+    center: ["-$cavity_240_x_half + $housing_310_cutout_top_corner_radius", "$housing_310_cutout_top_y_max - $housing_310_cutout_top_corner_radius"]
+    plane: xy
+  top_340_corner_c4:
+    type: circle
+    radius: $housing_310_cutout_top_corner_radius
+    center: ["$cavity_240_x_half - $housing_310_cutout_top_corner_radius", "$housing_310_cutout_top_y_max - $housing_310_cutout_top_corner_radius"]
+    plane: xy
+  top_340_corners_2d:
+    type: union
+    shapes: [top_340_corner_c1, top_340_corner_c2, top_340_corner_c3, top_340_corner_c4]
+  top_340_corners:
+    type: extrude
+    shape: top_340_corners_2d
+    axis: z
+    min: "$cavity_240_z_half - 1"
+    max: "$housing_310_z_max + 1"
+  top_340_opening:
+    type: union
+    shapes: [top_340_box_x, top_340_box_y, top_340_corners]
+  # (b) lens window frame (Fig. 3A): shallow recess on the front flat around the lens pocket
+  lens_frame_recess:
+    type: box
+    min: ["$lens_seat_datum_x - $housing_310_cutout_frame_margin", "$housing_310_front_y - $housing_310_cutout_frame_depth", "-$lens_seat_z_half - $housing_310_cutout_frame_margin"]
+    max: ["$lens_seat_datum_x + $lens_seat_width + $housing_310_cutout_frame_margin", "$housing_310_front_y + 1", "$lens_seat_z_half + $housing_310_cutout_frame_margin"]
+  # (c) wall pockets (Fig. 3B left): vertical stadium prism pointing -y from the housing axis,
+  # minus the frustum shrunk by the depth, so only an outer shell of constant radial depth is cut.
+  # Built in the housing-axis frame, turned about z by +-pocket_angle, then moved to HC.
+  pocket_stadium_rect:
+    type: rectangle
+    size: [$housing_310_cutout_pocket_width, "$housing_310_cutout_pocket_z_max - $housing_310_cutout_pocket_z_min - $housing_310_cutout_pocket_width"]
+    center: [0, "($housing_310_cutout_pocket_z_max + $housing_310_cutout_pocket_z_min) / 2"]
+    plane: xz
+  pocket_stadium_end_top:
+    type: circle
+    radius: "$housing_310_cutout_pocket_width / 2"
+    center: [0, "$housing_310_cutout_pocket_z_max - $housing_310_cutout_pocket_width / 2"]
+    plane: xz
+  pocket_stadium_end_bottom:
+    type: circle
+    radius: "$housing_310_cutout_pocket_width / 2"
+    center: [0, "$housing_310_cutout_pocket_z_min + $housing_310_cutout_pocket_width / 2"]
+    plane: xz
+  pocket_stadium:
+    type: union
+    shapes: [pocket_stadium_rect, pocket_stadium_end_top, pocket_stadium_end_bottom]
+  pocket_prism:
+    type: extrude
+    shape: pocket_stadium
+    axis: y
+    min: "-$housing_310_radius_top - 1"
+    max: 0
+  pocket_inner_bottom:
+    type: circle
+    radius: "$housing_310_radius_bottom - $housing_310_cutout_pocket_depth"
+    center: [0, 0]
+    plane: xy
+  pocket_inner_top:
+    type: circle
+    radius: "$housing_310_radius_top - $housing_310_cutout_pocket_depth"
+    center: [0, 0]
+    plane: xy
+  pocket_inner_frustum:
+    type: loft
+    shape_start: pocket_inner_bottom
+    shape_end: pocket_inner_top
+    axis: z
+    min: $housing_310_z_min
+    max: $housing_310_z_max
+  pocket_local:
+    type: difference
+    shapes: [pocket_prism, pocket_inner_frustum]
+  pocket_left:
+    type: rotate
+    shape: pocket_local
+    axis: z
+    angle: "-$housing_310_cutout_pocket_angle"
+  pocket_right:
+    type: rotate
+    shape: pocket_local
+    axis: z
+    angle: $housing_310_cutout_pocket_angle
+  # (d) bottom-rim notches (Fig. 3B lower right): half-cylinders (axis radial, centre on the
+  # bottom face) from outside the rim to notch_depth inside the bottom radius.
+  notch_circle:
+    type: circle
+    radius: $housing_310_cutout_notch_radius
+    center: [0, $housing_310_z_min]
+    plane: xz
+  notch_local:
+    type: extrude
+    shape: notch_circle
+    axis: y
+    min: "-$housing_310_radius_top - 1"
+    max: "-$housing_310_radius_bottom + $housing_310_cutout_notch_depth"
+  notch_left:
+    type: rotate
+    shape: notch_local
+    axis: z
+    angle: "-$housing_310_cutout_notch_angle"
+  notch_right:
+    type: rotate
+    shape: notch_local
+    axis: z
+    angle: $housing_310_cutout_notch_angle
+  outer_cutouts_local:
+    type: union
+    shapes: [pocket_left, pocket_right, notch_local, notch_left, notch_right]
+  outer_cutouts:
+    type: translate
+    shape: outer_cutouts_local
+    offset: [$housing_310_center_x, $housing_310_center_y, 0]
+  # half-space above the top face: the loft already ends at z_max, so the geometry does not change, but the
+  # top face gets a name (housing_top_face = this box's min z face, the Rx ears rest on it)
+  housing_310_top_cut:
+    type: box
+    min: ["$housing_310_center_x - $housing_310_radius_top - 1", "$housing_310_center_y - $housing_310_radius_top - 1", $housing_310_z_max]
+    max: ["$housing_310_center_x + $housing_310_radius_top + 1", "$housing_310_center_y + $housing_310_radius_top + 1", "$housing_310_z_max + 1"]
+  # top face tolerances: the frustum and its top face move as one, turned about the Rx ear contact centre
+  housing_310_top:
+    type: difference
+    shapes: [housing_310_frustum, housing_310_top_cut]
+  housing_310_top_to_pivot:
+    type: translate
+    shape: housing_310_top
+    offset: ["-($rx_seat_x - $rx_block_230_ear_length / 2)", "-($rx_channel_datum_y - $rx_block_230_y_half)", "-$housing_310_z_max"]
+  housing_310_top_turned:
+    type: rotate
+    shape: housing_310_top_to_pivot
+    rotation_vector: [$housing_top_tilt_x, $housing_top_tilt_y, 0]
+  housing_310_top_placed:
+    type: translate
+    shape: housing_310_top_turned
+    offset: ["$rx_seat_x - $rx_block_230_ear_length / 2", "$rx_channel_datum_y - $rx_block_230_y_half", "$housing_310_z_max + $housing_top_z"]
+  housing_310:
+    type: difference
+    shapes: [housing_310_top_placed, housing_310_front_cut, cavity_240, lens_pocket, tx_flat_placed, tx_bay_cut, tx_pocket, rx_cut, rx_window, top_340_opening, lens_frame_recess, outer_cutouts]
+    color: grey
+
+  # ===================== Lens 250 (local origin = inner vertex) =====================
+  # outer surface 252: conic of revolution about y = ellipsoid with semi-axes
+  # [A1, B1, A1], vertex radius A1^2/B1 = R1, conic A1^2/B1^2 - 1 = k.
+  # Centered at y = t - B1 so its +y vertex is the outer vertex at y = t.
+  lens_252_unit:
+    type: sphere
+    radius: 1.0
+    center: [0, 0, 0]
+  lens_252_scaled:
+    type: scale
+    shape: lens_252_unit
+    factor:
+      - "$lens_252_radius / sqrt(1 + $lens_252_conic)"
+      - "$lens_252_radius / (1 + $lens_252_conic)"
+      - "$lens_252_radius / sqrt(1 + $lens_252_conic)"
+  lens_252_body:
+    type: translate
+    shape: lens_252_scaled
+    offset: [0, "$lens_250_thickness - $lens_252_radius / (1 + $lens_252_conic)", 0]
+  # inner surface 254 (subtracted): ellipsoid with semi-axes [R2x, R2x, sqrt(R2z R2x)],
+  # vertex radii R2x (xy) and R2z (yz), centered at y = -R2x so its +y vertex is at 0.
+  lens_254_unit:
+    type: sphere
+    radius: 1.0
+    center: [0, 0, 0]
+  lens_254_scaled:
+    type: scale
+    shape: lens_254_unit
+    factor: [$lens_254_radius_x, $lens_254_radius_x, "sqrt($lens_254_radius_z * $lens_254_radius_x)"]
+  lens_254_cut:
+    type: translate
+    shape: lens_254_scaled
+    offset: [0, "-$lens_254_radius_x", 0]
+  # rectangular blank, y margins -3 / +1 are cut away by the two surfaces
+  # v5 named face: lens_datum_side = min x face (on lens_seat_datum_wall). lens_back = surface 254
+  # rim (rests on lens_seat_shoulder at the four corner regions, nominal float 0.03 mm, 3D only).
+  lens_250_block:
+    type: box
+    min: ["-$lens_250_datum_offset", -3, "-$lens_250_height / 2"]
+    max: ["$lens_250_width - $lens_250_datum_offset", "$lens_250_thickness + 1", "$lens_250_height / 2"]
+  lens_250_convex:
+    type: intersection
+    shapes: [lens_250_block, lens_252_body]
+  # flat ground on the back outside the clear aperture, at the sag of surface 254 at (W/2 - rim, 0):
+  # the x sides lie flat on it, the top and bottom only toward the corners
+  lens_250_below_flat:
+    type: box
+    min: ["-$lens_250_width / 2 - 1", -10, "-$lens_250_height / 2 - 1"]
+    max: ["$lens_250_width / 2 + 1", "sqrt($lens_254_radius_x^2 - ($lens_250_width / 2 - $lens_250_rim_width)^2) - $lens_254_radius_x - $lens_250_rim_offset", "$lens_250_height / 2 + 1"]
+  lens_250_aperture:
+    type: box
+    min: ["-$lens_250_width / 2 + $lens_250_rim_width", -11, "-$lens_250_height / 2 + $lens_250_rim_width"]
+    max: ["$lens_250_width / 2 - $lens_250_rim_width", 1, "$lens_250_height / 2 - $lens_250_rim_width"]
+  lens_250_flat_cut:
+    type: difference
+    shapes: [lens_250_below_flat, lens_250_aperture]
+  lens_250_local:
+    type: difference
+    shapes: [lens_250_convex, lens_254_cut, lens_250_flat_cut]
+  # inner vertex at YIV = shoulder + inner-surface sag at the corner (W/2, H/2)
+  lens_250_turned:  # pose of lens_250: turn about its origin
+    type: rotate
+    shape: lens_250_local
+    rotation_vector: ["$lens_250_rx", "$lens_250_ry", "$lens_250_rz"]
+  lens_250:  # pose of lens_250: shift
+    type: translate
+    shape: lens_250_turned
+    offset: ["$lens_seat_datum_x + $lens_250_datum_offset + $lens_250_x", "$lens_seat_shoulder_y + $lens_254_radius_x - sqrt($lens_254_radius_x^2 - ($lens_250_width / 2 - $lens_250_rim_width)^2) + 0 * $lens_250_index + $lens_250_y", "$lens_250_z"]
+    color: lightblue
+
+  # ===================== Wall 244 with aperture 226 =====================
+  # local plate: +y face (surface 242) at y = 0, material toward -y
+  wall_244_plate_local:
+    type: box
+    size: [$wall_244_width, $wall_244_thickness, $wall_244_height]
+    center: [0, "-$wall_244_thickness / 2", 0]
+  # +45 deg about z: face normal (0,1,0) -> (-1,1,0)/sqrt2, material toward +x/-y
+  # tolerance: surface 242 tilts about local x, which the turn below takes to (1, 1, 0)/sqrt2
+  wall_244_plate_tilted:
+    type: rotate
+    shape: wall_244_plate_local
+    rotation_vector: [$wall_244_tilt, 0, 0]
+  wall_244_plate_rot:
+    type: rotate
+    shape: wall_244_plate_tilted
+    axis: z
+    angle: $wall_244_angle
+  # face 242 through (0, wall_244_y, 0): plane y = x + wall_244_y
+  wall_244_plate:
+    type: translate
+    shape: wall_244_plate_rot
+    offset: [0, $wall_244_y, 0]
+  # hole 226: cylinder along y on the optical axis, long enough to cross the 45 deg plate
+  aperture_226_circle:
+    type: circle
+    radius: "$aperture_226_diameter / 2"
+    center: [$aperture_226_x, 0]
+    plane: xz
+  aperture_226:
+    type: extrude
+    shape: aperture_226_circle
+    axis: y
+    min: "$wall_244_y - 2 * $wall_244_thickness - $aperture_226_diameter"
+    max: "$wall_244_y + 2 * $wall_244_thickness + $aperture_226_diameter"
+  wall_244:
+    type: difference
+    shapes: [wall_244_plate, aperture_226]
+    color: silver
+
+  # ===================== Mirror 224 (held by transmit block) =====================
+  # local plate: reflective +y face at y = 0, material toward -y
+  mirror_224_local:
+    type: box
+    size: [$mirror_224_width, $mirror_224_thickness, $mirror_224_height]
+    center: [0, "-$mirror_224_thickness / 2", 0]
+  # -45 deg about z: face normal (0,1,0) -> (1,1,0)/sqrt2, material toward -x/-y
+  # tolerance: the face tilts about local x, which the turn below takes to (1, -1, 0)/sqrt2
+  mirror_224_tilted:
+    type: rotate
+    shape: mirror_224_local
+    rotation_vector: [$mirror_224_tilt, 0, 0]
+  mirror_224_rot:
+    type: rotate
+    shape: mirror_224_tilted
+    axis: z
+    angle: "$mirror_224_angle - 90"  # -45 deg at nominal, a positive mirror_224_angle turns it as in 2D
+  # mirror center = (XB - mirror_224_distance, tx_pocket_y, 0) = (0, -10, 0) nominal,
+  # face plane x + y = tx_pocket_y when that x is 0
+  mirror_224_shifted:  # rides on pcb_220: placed relative to its origin, the pivot of its pose
+    type: translate
+    shape: mirror_224_rot
+    offset: ["-$mirror_224_distance", 0, "-($tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2)"]
+  mirror_224_turned:  # pose of pcb_220: turn about its origin
+    type: rotate
+    shape: mirror_224_shifted
+    rotation_vector: ["$pcb_220_rx", "$pcb_220_ry", "$pcb_220_rz"]
+  mirror_224:  # pose of pcb_220: shift
+    type: translate
+    shape: mirror_224_turned
+    offset: ["$tx_seat_x - $tx_carrier_stop_depth - $pcb_220_length + $pcb_220_x", "$tx_bay_datum_y + $tx_carrier_y_half + $tx_carrier_slot_datum_y + $pcb_220_datum_offset + $pcb_220_y", "$tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2 + $pcb_220_z"]
+    color: silver
+
+  # ===================== Transmit carrier 320 (v4, Fig. 3B) =====================
+  # U-channel carrier. Local origin = flange contact face at (tx_seat_x, tx_pocket_y, tx_pocket_z_min),
+  # local axes = housing axes. Flange seats on the milled flat (x), bottom rests on the bay floor (z).
+  # body: inside the bay, from the inner end (x = tx_carrier_inner_x) to the flange contact face
+  # v5 named faces: carrier_datum_side = min y face (on tx_bay_datum_wall),
+  # carrier_bottom_face = min z face (on tx_bay_floor).
+  tx_carrier_body:
+    type: box
+    min: ["$tx_carrier_inner_x - $tx_seat_x", "-$tx_carrier_y_half", 0]
+    max: ["5 * (abs($tx_flange_angle) + abs($tx_flange_tilt))", $tx_carrier_y_half, $tx_carrier_height]  # reaches into a turned flange
+  # flange plate: outside the flat, wider than the bay in y and reaching below the bay floor
+  # v5 named face: carrier_flange_face = min x face, local x = 0 (on tx_flat_face).
+  tx_carrier_flange:
+    type: box
+    min: [0, "-$tx_carrier_flange_y_half", "-$tx_carrier_flange_z_margin"]
+    max: [$tx_carrier_flange_thickness, $tx_carrier_flange_y_half, $tx_carrier_height]
+  tx_carrier_flange_to_pivot:  # flange tolerances: turn about the flat contact centre (as tx_flat)
+    type: translate
+    shape: tx_carrier_flange
+    offset: [0, 0, "-(($housing_310_z_min + $housing_310_z_max) / 2 - $tx_pocket_z_min)"]
+  tx_carrier_flange_turned:
+    type: rotate
+    shape: tx_carrier_flange_to_pivot
+    rotation_vector: [0, $tx_flange_tilt, $tx_flange_angle]
+  tx_carrier_flange_placed:
+    type: translate
+    shape: tx_carrier_flange_turned
+    offset: [0, 0, "($housing_310_z_min + $housing_310_z_max) / 2 - $tx_pocket_z_min"]
+  tx_carrier_solid:
+    type: union
+    shapes: [tx_carrier_body, tx_carrier_flange_placed]
+  # card slot for PCB 220: open at the top and at the inner (-x) end (1 mm overshoot),
+  # end wall at -tx_carrier_stop_depth (PCB +x edge stop), floor at tx_carrier_floor_thickness
+  # v5 named faces: tx_slot_end_wall = max x face, tx_slot_datum_wall = min y face
+  # (local y = tx_carrier_slot_datum_y), tx_slot_floor = min z face.
+  # Tolerances: the datum faces are those of the big boxes tx_slot_end (right), tx_slot_datum (front), tx_slot_floor (bottom).
+  tx_carrier_slot:
+    type: box
+    min:
+      - "$tx_carrier_inner_x - $tx_seat_x - 1"
+      - "$tx_carrier_slot_datum_y - 5 * (abs($tx_slot_datum_angle) + abs($tx_slot_datum_tilt))"
+      - "$tx_carrier_floor_thickness + $tx_slot_floor_z - 5 * (abs($tx_slot_floor_tilt_x) + abs($tx_slot_floor_tilt_y))"
+    max: ["-$tx_carrier_stop_depth + 5 * (abs($tx_slot_end_angle) + abs($tx_slot_end_tilt))", "$tx_carrier_slot_datum_y + $tx_pocket_width", "$tx_carrier_height + 1"]
+  tx_slot_end:  # pivot frame: right face through the pivot (PCB +x edge centre)
+    type: box
+    min: [-250, -250, -250]
+    max: [0, 250, 250]
+  tx_slot_end_turned:
+    type: rotate
+    shape: tx_slot_end
+    rotation_vector: [0, $tx_slot_end_tilt, $tx_slot_end_angle]
+  tx_slot_end_placed:
+    type: translate
+    shape: tx_slot_end_turned
+    offset: ["-$tx_carrier_stop_depth", "$tx_carrier_slot_datum_y + $pcb_220_datum_offset", "$tx_carrier_floor_thickness + $pcb_220_height / 2"]
+  tx_slot_datum:  # pivot frame: front face through the pivot (PCB datum face centre inside the carrier)
+    type: box
+    min: [-250, 0, -250]
+    max: [250, 250, 250]
+  tx_slot_datum_turned:
+    type: rotate
+    shape: tx_slot_datum
+    rotation_vector: [$tx_slot_datum_tilt, 0, $tx_slot_datum_angle]
+  tx_slot_datum_placed:
+    type: translate
+    shape: tx_slot_datum_turned
+    offset: ["($tx_carrier_inner_x - $tx_seat_x - $tx_carrier_stop_depth) / 2", $tx_carrier_slot_datum_y, "$tx_carrier_floor_thickness + $pcb_220_height / 2"]
+  tx_slot_floor:  # pivot frame: bottom face through the pivot (PCB bottom edge centre inside the carrier)
+    type: box
+    min: [-250, -250, 0]
+    max: [250, 250, 250]
+  tx_slot_floor_turned:
+    type: rotate
+    shape: tx_slot_floor
+    rotation_vector: [$tx_slot_floor_tilt_x, $tx_slot_floor_tilt_y, 0]
+  tx_slot_floor_placed:
+    type: translate
+    shape: tx_slot_floor_turned
+    offset: ["($tx_carrier_inner_x - $tx_seat_x - $tx_carrier_stop_depth) / 2", "$tx_carrier_slot_datum_y + $pcb_220_datum_offset", "$tx_carrier_floor_thickness + $tx_slot_floor_z"]
+  tx_carrier_slot_cut:
+    type: intersection
+    shapes: [tx_carrier_slot, tx_slot_end_placed, tx_slot_datum_placed, tx_slot_floor_placed]
+  tx_carrier_local:
+    type: difference
+    shapes: [tx_carrier_solid, tx_carrier_slot_cut]
+  tx_carrier_320_turned:  # pose of tx_carrier_320: turn about its origin
+    type: rotate
+    shape: tx_carrier_local
+    rotation_vector: ["$tx_carrier_320_rx", "$tx_carrier_320_ry", "$tx_carrier_320_rz"]
+  tx_carrier_320:  # pose of tx_carrier_320: shift
+    type: translate
+    shape: tx_carrier_320_turned
+    offset: ["$tx_seat_x + $tx_carrier_320_x", "$tx_bay_datum_y + $tx_carrier_y_half + $tx_carrier_320_y", "$tx_pocket_z_min + $tx_carrier_320_z"]
+    color: slategray
+
+  # ===================== Transmit block: PCB 220 + lasers 222 =====================
+  # v4 datum chain: PCB +x edge on the carrier slot end wall, bottom edge on the slot floor.
+  # local frame: origin = 222b emitter, axes = housing axes
+  # PCB box from x = -h/2 (overshoot, trimmed by the edge arc) to the +x edge at pcb_220_length
+  # v5 named faces: pcb_edge_face = max x face (on tx_slot_end_wall), pcb_datum_face = min y face
+  # (on tx_slot_datum_wall), pcb_bottom_edge = min z face (on tx_slot_floor).
+  pcb_220_box:
+    type: box
+    min: ["-$pcb_220_height / 2", "-$pcb_220_datum_offset", "-$pcb_220_height / 2"]
+    max: [$pcb_220_length, "$pcb_220_thickness - $pcb_220_datum_offset", "$pcb_220_height / 2"]
+  # curved edge 228: arc of radius R through the origin, center at (-R, 0) in xz
+  pcb_228_edge_circle:
+    type: circle
+    radius: $pcb_228_edge_radius
+    center: ["-$pcb_228_edge_radius", 0]
+    plane: xz
+  pcb_228_edge_cut:
+    type: extrude
+    shape: pcb_228_edge_circle
+    axis: y
+    min: "-$pcb_220_thickness"
+    max: $pcb_220_thickness
+  pcb_220_local:
+    type: difference
+    shapes: [pcb_220_box, pcb_228_edge_cut]
+  pcb_220_turned:  # pose of pcb_220: turn about its origin
+    type: rotate
+    shape: pcb_220_local
+    rotation_vector: ["$pcb_220_rx", "$pcb_220_ry", "$pcb_220_rz"]
+  pcb_220:  # pose of pcb_220: shift
+    type: translate
+    shape: pcb_220_turned
+    offset: ["$tx_seat_x - $tx_carrier_stop_depth - $pcb_220_length + $pcb_220_x", "$tx_bay_datum_y + $tx_carrier_y_half + $tx_carrier_slot_datum_y + $pcb_220_datum_offset + $pcb_220_y", "$tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2 + $pcb_220_z"]
+    color: green
+
+  # lasers: axis-aligned 2.0 (x) x 1.0 (y) x 2.0 (z) boxes, emitter = box -x face
+  # center, on the arc: x = -R + R cos(THL), z = +-R sin(THL). Tilt not modeled.
+  # Each box is built about its emitter, turned by its tolerances (_angle about z, _tilt about y), then placed on
+  # the arc and shifted by its tolerances (_x, _y, _z).
+  laser_222b_emitter:
+    type: box
+    size: [2.0, 1.0, 2.0]
+    center: ["1.0 + 0 * $laser_222_tilt_b + 0 * $laser_222_half_angle", 0, 0]
+  laser_222b_dev_turned:
+    type: rotate
+    shape: laser_222b_emitter
+    rotation_vector: [0, "-$laser_222b_angle", $laser_222b_tilt]
+  laser_222b_local:
+    type: translate
+    shape: laser_222b_dev_turned
+    offset: [$laser_222b_x, $laser_222b_z, "-$laser_222b_y"]
+  laser_222a_emitter:
+    type: box
+    size: [2.0, 1.0, 2.0]
+    center: ["1.0 + 0 * $laser_222_tilt_a", 0, 0]
+  laser_222a_dev_turned:
+    type: rotate
+    shape: laser_222a_emitter
+    rotation_vector: [0, "-$laser_222a_angle", $laser_222a_tilt]
+  laser_222a_local:
+    type: translate
+    shape: laser_222a_dev_turned
+    offset:
+      - "-$pcb_228_edge_radius + $pcb_228_edge_radius * cos($laser_222_pitch / $pcb_228_edge_radius * 180 / pi) + $laser_222a_x"
+      - $laser_222a_z
+      - "$pcb_228_edge_radius * sin($laser_222_pitch / $pcb_228_edge_radius * 180 / pi) - $laser_222a_y"
+  laser_222c_emitter:
+    type: box
+    size: [2.0, 1.0, 2.0]
+    center: ["1.0 + 0 * $laser_222_tilt_c", 0, 0]
+  laser_222c_dev_turned:
+    type: rotate
+    shape: laser_222c_emitter
+    rotation_vector: [0, "-$laser_222c_angle", $laser_222c_tilt]
+  laser_222c_local:
+    type: translate
+    shape: laser_222c_dev_turned
+    offset:
+      - "-$pcb_228_edge_radius + $pcb_228_edge_radius * cos($laser_222_pitch / $pcb_228_edge_radius * 180 / pi) + $laser_222c_x"
+      - $laser_222c_z
+      - "-$pcb_228_edge_radius * sin($laser_222_pitch / $pcb_228_edge_radius * 180 / pi) - $laser_222c_y"
+  laser_222a_turned:  # pose of pcb_220: turn about its origin
+    type: rotate
+    shape: laser_222a_local
+    rotation_vector: ["$pcb_220_rx", "$pcb_220_ry", "$pcb_220_rz"]
+  laser_222a:  # pose of pcb_220: shift
+    type: translate
+    shape: laser_222a_turned
+    offset: ["$tx_seat_x - $tx_carrier_stop_depth - $pcb_220_length + $pcb_220_x", "$tx_bay_datum_y + $tx_carrier_y_half + $tx_carrier_slot_datum_y + $pcb_220_datum_offset + $pcb_220_y", "$tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2 + $pcb_220_z"]
+    color: red
+  laser_222b_turned:  # pose of pcb_220: turn about its origin
+    type: rotate
+    shape: laser_222b_local
+    rotation_vector: ["$pcb_220_rx", "$pcb_220_ry", "$pcb_220_rz"]
+  laser_222b:  # pose of pcb_220: shift
+    type: translate
+    shape: laser_222b_turned
+    offset: ["$tx_seat_x - $tx_carrier_stop_depth - $pcb_220_length + $pcb_220_x", "$tx_bay_datum_y + $tx_carrier_y_half + $tx_carrier_slot_datum_y + $pcb_220_datum_offset + $pcb_220_y", "$tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2 + $pcb_220_z"]
+    color: red
+  laser_222c_turned:  # pose of pcb_220: turn about its origin
+    type: rotate
+    shape: laser_222c_local
+    rotation_vector: ["$pcb_220_rx", "$pcb_220_ry", "$pcb_220_rz"]
+  laser_222c:  # pose of pcb_220: shift
+    type: translate
+    shape: laser_222c_turned
+    offset: ["$tx_seat_x - $tx_carrier_stop_depth - $pcb_220_length + $pcb_220_x", "$tx_bay_datum_y + $tx_carrier_y_half + $tx_carrier_slot_datum_y + $pcb_220_datum_offset + $pcb_220_y", "$tx_pocket_z_min + $tx_carrier_floor_thickness + $pcb_220_height / 2 + $pcb_220_z"]
+    color: red
+
+  # ===================== Receive block 230 = block housing 690 (v4, Figs. 3A, 6A) =====================
+  # local frame: origin = detector 232b face center, axes = housing axes.
+  # Placement (XD, rx_pocket_y, ZD): front shoulder on the step face rx_seat_x (x),
+  # ears on the housing top face (z). y is centred, not registered (2 mm clearance).
+  # block body: front shoulder face at local x = seat_offset, back face length further toward -x,
+  # bottom at -z_half, top at the ear underside (flange_z)
+  # v5 named faces: block_shoulder_face = max x face (on rx_step_face), block_datum_side = max y
+  # face (on rx_channel_datum_wall).
+  rx_block_230_body:
+    type: box
+    min: ["$rx_block_230_seat_offset - $rx_block_230_length", "-$rx_block_230_y_half", "-$rx_block_230_z_half"]
+    max: [$rx_block_230_seat_offset, $rx_block_230_y_half, $rx_block_230_flange_z]
+  # ear plate: rests on the housing top face, wider than the channel (Fig. 3A ears)
+  # v5 named face: ear_underside = min z face (on housing_top_face).
+  rx_block_230_ears:
+    type: box
+    min: ["$rx_block_230_seat_offset - $rx_block_230_ear_length", "-$rx_block_230_ear_y_half", $rx_block_230_flange_z]
+    max: [$rx_block_230_seat_offset, $rx_block_230_ear_y_half, "$rx_block_230_flange_z + $rx_block_230_ear_thickness"]
+  rx_block_230_solid:
+    type: union
+    shapes: [rx_block_230_body, rx_block_230_ears]
+  # curved surface 638: concave trough = cylinder (axis y) of radius detector_238_radius + flex thickness,
+  # centre at local (+detector_238_radius, 0) in xz, so the flex front face is the pad arc.
+  # Trough width = clamp width (the clamp sits in it). Side rails |y| > clamp half-width stay full depth.
+  rx_block_638_circle:
+    type: circle
+    radius: "$detector_238_radius + $rx_flex_680_thickness"
+    center: [$detector_238_radius, 0]
+    plane: xz
+  rx_block_638_trough:
+    type: extrude
+    shape: rx_block_638_circle
+    axis: y
+    min: "-$rx_clamp_682_y_half"
+    max: $rx_clamp_682_y_half
+  # tail slot: vertical slot from the flex top edge up through the ears, back wall at XF (flex tail back face)
+  rx_block_230_tail_slot:
+    type: box
+    min: ["$detector_238_radius - sqrt(($detector_238_radius + $rx_flex_680_thickness)^2 - $rx_flex_680_z_half^2)", "-$rx_clamp_682_y_half", $rx_flex_680_z_half]
+    max: ["$rx_block_230_seat_offset + 1", $rx_clamp_682_y_half, "$rx_block_230_flange_z + $rx_block_230_ear_thickness + 1"]
+  # two plain screw clearance holes through the ears, centred on the overhang (no screws)
+  rx_block_230_hole_circle_l:
+    type: circle
+    radius: "$rx_block_230_ear_hole_diameter / 2"
+    center: ["$rx_block_230_seat_offset - $rx_block_230_ear_length / 2", "-$rx_block_230_ear_y_half + $rx_block_230_ear_hole_inset"]
+    plane: xy
+  rx_block_230_hole_circle_r:
+    type: circle
+    radius: "$rx_block_230_ear_hole_diameter / 2"
+    center: ["$rx_block_230_seat_offset - $rx_block_230_ear_length / 2", "$rx_block_230_ear_y_half - $rx_block_230_ear_hole_inset"]
+    plane: xy
+  rx_block_230_holes_2d:
+    type: union
+    shapes: [rx_block_230_hole_circle_l, rx_block_230_hole_circle_r]
+  rx_block_230_holes:
+    type: extrude
+    shape: rx_block_230_holes_2d
+    axis: z
+    min: "$rx_block_230_flange_z - 1"
+    max: "$rx_block_230_flange_z + $rx_block_230_ear_thickness + 1"
+  rx_block_230_local:
+    type: difference
+    shapes: [rx_block_230_solid, rx_block_638_trough, rx_block_230_tail_slot, rx_block_230_holes]
+  rx_block_230_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: rx_block_230_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  rx_block_230:  # pose of rx_block_230: shift
+    type: translate
+    shape: rx_block_230_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: darkgreen
+
+  # flexible substrate 680: cylindrical shell between radius detector_238_radius (front, pads)
+  # and + thickness (back, on face 638), over |y| < flex y half, |z| < flex z half,
+  # plus a straight tail up the tail slot and out over the ears (Fig. 6A).
+  rx_flex_680_outer_circle:
+    type: circle
+    radius: "$detector_238_radius + $rx_flex_680_thickness"
+    center: [$detector_238_radius, 0]
+    plane: xz
+  rx_flex_680_outer:
+    type: extrude
+    shape: rx_flex_680_outer_circle
+    axis: y
+    min: "-$rx_flex_680_y_half"
+    max: $rx_flex_680_y_half
+  rx_flex_680_inner_circle:
+    type: circle
+    radius: $detector_238_radius
+    center: [$detector_238_radius, 0]
+    plane: xz
+  rx_flex_680_inner:
+    type: extrude
+    shape: rx_flex_680_inner_circle
+    axis: y
+    min: "-$rx_flex_680_y_half - 1"
+    max: "$rx_flex_680_y_half + 1"
+  # keeps only the near (-x) arc of the ring, |z| < flex z half
+  rx_flex_680_window:
+    type: box
+    min: ["-$rx_flex_680_thickness - 1", "-$rx_flex_680_y_half - 1", "-$rx_flex_680_z_half"]
+    max: [$rx_block_230_seat_offset, "$rx_flex_680_y_half + 1", $rx_flex_680_z_half]
+  rx_flex_680_ring:
+    type: difference
+    shapes: [rx_flex_680_outer, rx_flex_680_inner]
+  rx_flex_680_shell:
+    type: intersection
+    shapes: [rx_flex_680_ring, rx_flex_680_window]
+  rx_flex_680_tail:
+    type: box
+    min: ["$detector_238_radius - sqrt(($detector_238_radius + $rx_flex_680_thickness)^2 - $rx_flex_680_z_half^2)", "-$rx_flex_680_y_half", $rx_flex_680_z_half]
+    max:
+      - "$detector_238_radius - sqrt(($detector_238_radius + $rx_flex_680_thickness)^2 - $rx_flex_680_z_half^2) + $rx_flex_680_thickness"
+      - $rx_flex_680_y_half
+      - "$rx_block_230_flange_z + $rx_block_230_ear_thickness + $rx_flex_680_tail_above"
+  rx_flex_680_local:
+    type: union
+    shapes: [rx_flex_680_shell, rx_flex_680_tail]
+  flex_680_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: rx_flex_680_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  flex_680:  # pose of rx_block_230: shift
+    type: translate
+    shape: flex_680_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: orange
+
+  # clamping piece 682 (numeral ours): frame in front of the flex. Back face = cylinder of radius
+  # detector_238_radius (flex front face), thickness toward +x, trimmed at the block front shoulder
+  # plane (so it stays behind plate 234). Window over the pads, the frame presses the flex margins.
+  rx_clamp_682_inner_circle:
+    type: circle
+    radius: "$detector_238_radius - $rx_clamp_682_thickness"
+    center: [$detector_238_radius, 0]
+    plane: xz
+  rx_clamp_682_inner:
+    type: extrude
+    shape: rx_clamp_682_inner_circle
+    axis: y
+    min: "-$rx_clamp_682_y_half - 1"
+    max: "$rx_clamp_682_y_half + 1"
+  rx_clamp_682_outer:
+    type: extrude
+    shape: rx_flex_680_inner_circle
+    axis: y
+    min: "-$rx_clamp_682_y_half"
+    max: $rx_clamp_682_y_half
+  rx_clamp_682_ring:
+    type: difference
+    shapes: [rx_clamp_682_outer, rx_clamp_682_inner]
+  rx_clamp_682_bounds:
+    type: box
+    min: ["-$rx_flex_680_thickness", "-$rx_clamp_682_y_half - 1", "-$rx_flex_680_z_half"]
+    max: [$rx_block_230_seat_offset, "$rx_clamp_682_y_half + 1", $rx_flex_680_z_half]
+  rx_clamp_682_frame:
+    type: intersection
+    shapes: [rx_clamp_682_ring, rx_clamp_682_bounds]
+  rx_clamp_682_window:
+    type: box
+    min: ["-$rx_flex_680_thickness - 1", "-$rx_clamp_682_window_y_half", "-$rx_clamp_682_window_z_half"]
+    max: ["$rx_block_230_seat_offset + 1", $rx_clamp_682_window_y_half, $rx_clamp_682_window_z_half]
+  rx_clamp_682_local:
+    type: difference
+    shapes: [rx_clamp_682_frame, rx_clamp_682_window]
+  rx_clamp_682_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: rx_clamp_682_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  rx_clamp_682:  # pose of rx_block_230: shift
+    type: translate
+    shape: rx_clamp_682_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: dimgray
+
+  # detector pads: axis-aligned boxes thickness (x) x size x size, +x face center on
+  # the arc of radius Rd with center at (+Rd, 0) in local xz:
+  # face x = Rd - Rd cos(THD), z = +-Rd sin(THD). A pad's _s moves it along that arc (as 2D, along surface 238):
+  # THD = (pitch +- _s) / Rd. Pads sit on flex 680 in the clamp
+  # window, backs sink into the flex and block (unchanged v3 boxes).
+  detector_232b_local:
+    type: box
+    size: [$detector_232_thickness, $detector_232_size, $detector_232_size]
+    center:
+      - "-$detector_232_thickness / 2 + $detector_238_radius - $detector_238_radius * cos($detector_232b_s / $detector_238_radius * 180 / pi)"
+      - $detector_232b_z
+      - "$detector_238_radius * sin($detector_232b_s / $detector_238_radius * 180 / pi)"
+  detector_232a_local:
+    type: box
+    size: [$detector_232_thickness, $detector_232_size, $detector_232_size]
+    center:
+      - "-$detector_232_thickness / 2 + $detector_238_radius - $detector_238_radius * cos(($detector_232_pitch + $detector_232a_s) / $detector_238_radius * 180 / pi)"
+      - $detector_232a_z
+      - "$detector_238_radius * sin(($detector_232_pitch + $detector_232a_s) / $detector_238_radius * 180 / pi)"
+  detector_232c_local:
+    type: box
+    size: [$detector_232_thickness, $detector_232_size, $detector_232_size]
+    center:
+      - "-$detector_232_thickness / 2 + $detector_238_radius - $detector_238_radius * cos(($detector_232_pitch - $detector_232c_s) / $detector_238_radius * 180 / pi)"
+      - $detector_232c_z
+      - "-$detector_238_radius * sin(($detector_232_pitch - $detector_232c_s) / $detector_238_radius * 180 / pi)"
+  detector_232a_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: detector_232a_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  detector_232a:  # pose of rx_block_230: shift
+    type: translate
+    shape: detector_232a_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: lime
+  detector_232b_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: detector_232b_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  detector_232b:  # pose of rx_block_230: shift
+    type: translate
+    shape: detector_232b_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: lime
+  detector_232c_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: detector_232c_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  detector_232c:  # pose of rx_block_230: shift
+    type: translate
+    shape: detector_232c_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: lime
+
+  # aperture plate 234 = entrance window of the block: yz plate at local x = aperture_234_distance
+  # (back face on the block front shoulder, on the side rails), rectangular filtering window
+  # (width in y, height in z) on the axis image. Outline pokes into the inner channel section.
+  aperture_234_plate:
+    type: box
+    size: [$aperture_234_thickness, "2 * $aperture_234_plate_y_half", "2 * $aperture_234_plate_z_half"]
+    center: [$aperture_234_distance, 0, 0]
+  # window through-cut: x extent 2 x plate thickness so it cuts cleanly
+  aperture_234_window:
+    type: box
+    size: ["2 * $aperture_234_thickness", $aperture_234_width, $aperture_234_height]
+    center: [$aperture_234_distance, $aperture_234_y, 0]
+  aperture_234_local:
+    type: difference
+    shapes: [aperture_234_plate, aperture_234_window]
+  aperture_234_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: aperture_234_local
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  aperture_234:  # pose of rx_block_230: shift
+    type: translate
+    shape: aperture_234_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+    color: silver
+  # plate 234 without its window, posed as aperture_234: the faces the ray tracer crosses (lidar3d.py)
+  aperture_234_plate_turned:  # pose of rx_block_230: turn about its origin
+    type: rotate
+    shape: aperture_234_plate
+    rotation_vector: ["$rx_block_230_rx", "$rx_block_230_ry", "$rx_block_230_rz"]
+  aperture_234_plate_placed:  # pose of rx_block_230: shift
+    type: translate
+    shape: aperture_234_plate_turned
+    offset: ["$rx_seat_x - $rx_block_230_seat_offset + $rx_block_230_x", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_y", "$housing_310_z_max - $rx_block_230_flange_z + $rx_block_230_z"]
+
+  # ===================== Mounting structure 360 (v5, Fig. 3A) =====================
+  # Two stacked discs under the housing, coaxial with the housing axis (the spin axis).
+  # Turntable top face = housing bottom face (z datum). Built about the housing axis, moved to HC.
+  ms_360_turntable_circle:
+    type: circle
+    radius: "$housing_310_radius_bottom + $mounting_structure_360_turntable_overhang"
+    center: [0, 0]
+    plane: xy
+  ms_360_turntable:
+    type: extrude
+    shape: ms_360_turntable_circle
+    axis: z
+    min: "$housing_310_z_min - $mounting_structure_360_turntable_thickness"
+    max: $housing_310_z_min
+  ms_360_base_circle:
+    type: circle
+    radius: "$housing_310_radius_bottom + $mounting_structure_360_base_overhang"
+    center: [0, 0]
+    plane: xy
+  ms_360_base:
+    type: extrude
+    shape: ms_360_base_circle
+    axis: z
+    min: "$housing_310_z_min - $mounting_structure_360_turntable_thickness - $mounting_structure_360_base_thickness"
+    max: "$housing_310_z_min - $mounting_structure_360_turntable_thickness"
+  ms_360_local:
+    type: union
+    shapes: [ms_360_turntable, ms_360_base]
+  mounting_structure_360:
+    type: translate
+    shape: ms_360_local
+    offset: [$housing_310_center_x, $housing_310_center_y, 0]
+    color: dimgray
+
+  # ===================== Housing lid 310 (v5, Fig. 3A, numeral ours) =====================
+  # Disc of the top radius on the top face, trimmed like the housing (front flat, Tx flat).
+  # Underside recesses over the Rx ears and a through slot for the flex 680 tail,
+  # 4 shallow screw-head counterbores on the top face (no holes into the housing).
+  lid_310_circle:
+    type: circle
+    radius: $housing_310_radius_top
+    center: [0, 0]
+    plane: xy
+  lid_310_disc_local:
+    type: extrude
+    shape: lid_310_circle
+    axis: z
+    min: $housing_310_z_max
+    max: "$housing_310_z_max + $housing_lid_310_thickness"
+  lid_310_disc:
+    type: translate
+    shape: lid_310_disc_local
+    offset: [$housing_310_center_x, $housing_310_center_y, 0]
+  lid_310_front_cut:
+    type: box
+    min: ["$housing_310_center_x - $housing_310_radius_top - 1", $housing_310_front_y, "$housing_310_z_max - 1"]
+    max: ["$housing_310_center_x + $housing_310_radius_top + 1", "$housing_310_center_y + $housing_310_radius_top + 1", "$housing_310_z_max + $housing_lid_310_thickness + 1"]
+  lid_310_tx_flat_cut:
+    type: box
+    min: [$tx_seat_x, "$tx_pocket_y - $tx_flat_y_half", "$housing_310_z_max - 1"]
+    max: ["$housing_310_center_x + $housing_310_radius_top + 1", "$tx_pocket_y + $tx_flat_y_half", "$housing_310_z_max + $housing_lid_310_thickness + 1"]
+  # ear recess: ear footprint + clearance, depth = ear thickness + clearance
+  lid_310_ear_recess:
+    type: box
+    min: ["$rx_seat_x - $rx_block_230_ear_length - $housing_lid_310_clearance", "$rx_channel_datum_y - $rx_block_230_y_half - $rx_block_230_ear_y_half - $housing_lid_310_clearance", "$housing_310_z_max - 1"]
+    max: ["$rx_seat_x + $housing_lid_310_clearance", "$rx_channel_datum_y - $rx_block_230_y_half + $rx_block_230_ear_y_half + $housing_lid_310_clearance", "$housing_310_z_max + $rx_block_230_ear_thickness + $housing_lid_310_clearance"]
+  # flex tail slot through the lid: tail back face at XD + XF, front face + flex thickness
+  lid_310_tail_slot:
+    type: box
+    min:
+      - "$rx_seat_x - $rx_block_230_seat_offset + $detector_238_radius - sqrt(($detector_238_radius + $rx_flex_680_thickness)^2 - $rx_flex_680_z_half^2) - $housing_lid_310_clearance"
+      - "$rx_channel_datum_y - $rx_block_230_y_half - $rx_flex_680_y_half - $housing_lid_310_clearance"
+      - "$housing_310_z_max - 1"
+    max:
+      - "$rx_seat_x - $rx_block_230_seat_offset + $detector_238_radius - sqrt(($detector_238_radius + $rx_flex_680_thickness)^2 - $rx_flex_680_z_half^2) + $rx_flex_680_thickness + $housing_lid_310_clearance"
+      - "$rx_channel_datum_y - $rx_block_230_y_half + $rx_flex_680_y_half + $housing_lid_310_clearance"
+      - "$housing_310_z_max + $housing_lid_310_thickness + 1"
+  # counterbores: one circle on the pitch circle at bore_angle, 4 copies at 90 deg pitch
+  lid_310_bore_circle:
+    type: circle
+    radius: "$housing_lid_310_bore_diameter / 2"
+    center: [$housing_lid_310_bore_circle_radius, 0]
+    plane: xy
+  lid_310_bore_1:
+    type: rotate
+    shape: lid_310_bore_circle
+    axis: z
+    angle: $housing_lid_310_bore_angle
+  lid_310_bore_2:
+    type: rotate
+    shape: lid_310_bore_circle
+    axis: z
+    angle: "$housing_lid_310_bore_angle + 90"
+  lid_310_bore_3:
+    type: rotate
+    shape: lid_310_bore_circle
+    axis: z
+    angle: "$housing_lid_310_bore_angle + 180"
+  lid_310_bore_4:
+    type: rotate
+    shape: lid_310_bore_circle
+    axis: z
+    angle: "$housing_lid_310_bore_angle + 270"
+  lid_310_bores_2d:
+    type: union
+    shapes: [lid_310_bore_1, lid_310_bore_2, lid_310_bore_3, lid_310_bore_4]
+  lid_310_bores_local:
+    type: extrude
+    shape: lid_310_bores_2d
+    axis: z
+    min: "$housing_310_z_max + $housing_lid_310_thickness - $housing_lid_310_bore_depth"
+    max: "$housing_310_z_max + $housing_lid_310_thickness + 1"
+  lid_310_bores:
+    type: translate
+    shape: lid_310_bores_local
+    offset: [$housing_310_center_x, $housing_310_center_y, 0]
+  housing_lid_310:
+    type: difference
+    shapes: [lid_310_disc, lid_310_front_cut, lid_310_tx_flat_cut, lid_310_ear_recess, lid_310_tail_slot, lid_310_bores]
+    color: lightgray
+
+output:
+  housing_310: housing_310
+  lens_250: lens_250
+  wall_244: wall_244
+  mirror_224: mirror_224
+  pcb_220: pcb_220
+  laser_222a: laser_222a
+  laser_222b: laser_222b
+  laser_222c: laser_222c
+  rx_block_230: rx_block_230
+  tx_carrier_320: tx_carrier_320
+  flex_680: flex_680
+  rx_clamp_682: rx_clamp_682
+  detector_232a: detector_232a
+  detector_232b: detector_232b
+  detector_232c: detector_232c
+  aperture_234: aperture_234
+  mounting_structure_360: mounting_structure_360
+  housing_lid_310: housing_lid_310
+  # optical surfaces for the ray tracer (lidar3d.py), not parts: single faces that the bodies above hide
+  wall_244_plate: wall_244_plate                        # face 242 and the back face, without hole 226
+  aperture_234_plate_placed: aperture_234_plate_placed  # plate 234 front and back faces, without the window
+  rx_step_placed: rx_step_placed                        # Rx step plane: the inner end of the Rx window channel
+  cavity_240: cavity_240                                # cavity box: its -x face is the outer end of that channel
+
+# Assembly constraints (prog.evaluate_constraints). Each part is seated
+# 3-2-1 as a fixture locates it: walls of the fixed body, then the part's faces (primary, secondary, tertiary).
+# Box faces: left/right = min/max x, front/back = min/max y, bottom/top = min/max z.
+constraints:
+  tx_carrier_seat:  # on the housing: milled flat, bay datum wall, bay floor
+    type: seat
+    walls: [tx_flat/left, tx_bay_datum/front, tx_bay_floor/bottom]
+    faces: [tx_carrier_flange/left, tx_carrier_body/front, tx_carrier_body/bottom]
+  pcb_seat:  # in the carrier: slot datum wall, slot end wall, slot floor
+    type: seat
+    walls: [tx_slot_datum/front, tx_slot_end/right, tx_slot_floor/bottom]
+    faces: [pcb_220_box/front, pcb_220_box/right, pcb_220_box/bottom]
+  rx_block_seat:  # on the housing: step face, channel datum wall, top face (the ears)
+    type: seat
+    # rx_step's path in the housing: rx_step_placed is also an output (a tracer surface), so rx_step/right alone is ambiguous
+    walls: [rx_cut/rx_step_placed/rx_step_turned/rx_step/right, rx_channel_datum/back, housing_310_top_cut/bottom]
+    faces: [rx_block_230_body/right, rx_block_230_body/back, rx_block_230_ears/bottom]
+  lens_seat:  # in the housing: shoulder (the lens back's ground flat), pocket -x wall, pocket floor
+    type: seat
+    walls: [lens_shoulder/front, lens_datum/left, lens_floor/bottom]
+    faces: [lens_250_below_flat/back, lens_250_block/left, lens_250_block/bottom]

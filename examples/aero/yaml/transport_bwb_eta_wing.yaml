@@ -1,0 +1,50 @@
+name: transport_bwb_eta_wing
+# Transport-class blended-wing-body planform with a spanwise-varying CST
+# section. The planform chord and quarter-chord x expressions were fitted from
+# a reference top-view silhouette in normalized semispan coordinates
+# (eta = |y| / span, aft = negative x).
+#
+# The fuselage section holds through eta_body, then blends quadratically into
+# the symmetric outboard section by eta_blend_end. A fitted sigmoid dihedral
+# schedule minimizes spanwise ripple of the rear-view upper silhouette.
+params:
+  eta_body: 0.10
+  eta_blend_end: 0.28
+  twist_root: -5.77   # deg, nose-down; levels the fuselage deck over the body
+bounds:
+  x: [-1.1, 0.6]
+  y: [-1.05, 1.05]
+  z: [-0.3, 0.3]
+  resolution: 256
+  batch_size: 1
+shapes:
+  fuselage_section:
+    type: cst_airfoil_2d
+    upper_weights: [0.2401, 0.2808, 0.1585, 0.1226, 0.1479, 0.1144, 0.1040, 0.1040]
+    lower_weights: [-0.1000, -0.2878, -0.0911, -0.0900, -0.5383, -0.3256, -0.1147, -0.3009]
+    leading_edge_weight: 0.0
+    te_thickness: 0.0
+    center: [0.0, 0.0]
+    plane: xz
+  outboard_section:
+    type: cst_airfoil_2d
+    upper_weights: [0.16, 0.23, 0.23, 0.21, 0.19, 0.16, 0.13, 0.11]
+    lower_weights: [-0.16, -0.23, -0.23, -0.21, -0.19, -0.16, -0.13, -0.11]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  wing:
+    type: cst_wing
+    root_airfoil: fuselage_section
+    tip_airfoil: outboard_section
+    airfoil_blend: "clamp((eta - $eta_body) / ($eta_blend_end - $eta_body), 0.0, 1.0)^2"
+    span: 1.0
+    symmetric: true
+    chord: "softmax(softmin(0.81069 + -0.00000*eta + -20.71604*eta^2 + 7.23701*eta^3, 3.50044 + -15.05080*eta, 7.6489), 0.09667 + 0.17242*eta + -0.17686*eta^2, 0.9389)"
+    centerline_x: "softmax(-0.00152 + -0.00000*eta + -9.90825*eta^2 + 8.83055*eta^3, -0.15487 + -0.62153*eta, 22.0281)"
+    # The fitted sigmoid reduces upper-silhouette RMS ripple from 0.00556 to
+    # 0.00088 and peak-to-peak variation from 0.02051 to 0.00361.
+    centerline_z: "0.08961747*sigmoid(12.82975458*(eta - 0.23215629))"
+    twist: "$twist_root * (1 - clamp((eta - $eta_body) / ($eta_blend_end - $eta_body), 0.0, 1.0)^2)"
+output: wing

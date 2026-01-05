@@ -1,0 +1,107 @@
+name: frame
+# Roof pod base frame (SMC structure 602), after Waymo US11603048 Figs. 6A and 7. Units: m.
+# Roof at z = 0, x = car forward, origin under the lidar ring. Sits on the 2 lateral bars (bars.yaml).
+# Proportions measured on Fig. 6A (pod width 1.0 m = 540 px):
+#   outline : triangular tray, straight side edges from the front corners to the rear bar (~13.5 deg), short rear block
+#   tub     : drafted cup under the ring that dips between the bars (riser seats on the ring)
+#   pockets : 4 stadium cut-outs, mirrored in y. Cut BEFORE the shell, so each pocket gets a molded wall.
+#             Positions follow Fig. 6A, not the grasp.
+# Compression-molded SMC: one open shell of wall t, pulled along z (open at the bottom, no lower cover).
+# Wall t is ~1.5x a real SMC wall, so the voxel and FE meshes stay coarse.
+
+bounds:
+  x: [-0.70, 0.52]
+  y: [-0.52, 0.52]
+  z: [0.0, 0.14]
+  resolution: 256
+  batch_size: 1
+
+params:
+  z_bot: 0.065        # frame bottom = bar top
+  depth: 0.05         # frame section depth, top at z_bot + depth
+  t: 0.006            # SMC wall
+  front_x: 0.46       # front edge
+  rear_x: -0.65       # rear edge (behind the rear bar)
+  half_w: 0.47        # half width at the front
+  taper_x: -0.528     # side edge: straight from the front corner (0.435, 0.463) to (taper_x, taper_y) at the rear bar
+  taper_y: 0.231
+  taper_a: 13.5       # deg, side edge angle to x
+  rear_half_w: 0.23   # rear block half width
+  rear_block_x: -0.528 # rear block front end
+  tub_r: 0.10         # ring opening = tub radius at the rim
+  tub_bottom: 0.035   # tub floor, 35 mm above the roof
+  tub_draft: 0.85     # tub floor radius / rim radius
+  # pockets: centre (x, y), angle deg, length (centre to centre), width
+  p1_x: -0.083        # kidney pocket beside the ring, along the side
+  p1_y: 0.235
+  p1_a: -14.0
+  p1_l: 0.13
+  p1_w: 0.065
+  p2_x: 0.24          # slot ahead of the ring, near the front bar
+  p2_y: 0.11
+  p2_a: 90.0
+  p2_l: 0.07
+  p2_w: 0.04
+  p3_x: 0.17          # round hole, front corner of the ring
+  p3_y: 0.25
+  p3_a: 0.0
+  p3_l: 0.001
+  p3_w: 0.08
+  p4_x: -0.34         # rear pocket behind the ring (mirrored halves merge)
+  p4_y: 0.05
+  p4_a: 90.0
+  p4_l: 0.10
+  p4_w: 0.18
+
+shapes:
+  # ---------------- top-view outline ----------------
+  box_2d: {type: rectangle, min: [$rear_x, "-$half_w"], max: [$front_x, $half_w], plane: xy}
+  # half-planes below / above the two tapering side edges
+  half_2d: {type: rectangle, min: [-3, -3], max: [3, 0], plane: xy}
+  side_l_r: {type: rotate, shape: half_2d, axis: z, angle: $taper_a}
+  side_l: {type: translate, shape: side_l_r, offset: [$taper_x, $taper_y, 0]}
+  side_r: {type: mirror, shape: side_l, plane: xz, offset: 0}
+  taper_2d: {type: intersection, shapes: [box_2d, side_l, side_r]}
+  rear_block_2d: {type: rectangle, min: [$rear_x, "-$rear_half_w"], max: [$rear_block_x, $rear_half_w], plane: xy}
+  outline: {type: union, shapes: [taper_2d, rear_block_2d]}
+
+  # ---------------- pockets: stadiums (thickened segments), mirrored in y ----------------
+  seg1: {type: rectangle, size: [$p1_l, 0.0001], center: [0, 0], plane: xy}
+  seg2: {type: rectangle, size: [$p2_l, 0.0001], center: [0, 0], plane: xy}
+  seg3: {type: rectangle, size: [$p3_l, 0.0001], center: [0, 0], plane: xy}
+  seg4: {type: rectangle, size: [$p4_l, 0.0001], center: [0, 0], plane: xy}
+  st1: {type: shell, shape: seg1, thickness: $p1_w, mode: symmetric}
+  st2: {type: shell, shape: seg2, thickness: $p2_w, mode: symmetric}
+  st3: {type: shell, shape: seg3, thickness: $p3_w, mode: symmetric}
+  st4: {type: shell, shape: seg4, thickness: $p4_w, mode: symmetric}
+  rt1: {type: rotate, shape: st1, axis: z, angle: $p1_a}
+  rt2: {type: rotate, shape: st2, axis: z, angle: $p2_a}
+  rt3: {type: rotate, shape: st3, axis: z, angle: $p3_a}
+  rt4: {type: rotate, shape: st4, axis: z, angle: $p4_a}
+  pk1: {type: translate, shape: rt1, offset: [$p1_x, $p1_y, 0]}
+  pk2: {type: translate, shape: rt2, offset: [$p2_x, $p2_y, 0]}
+  pk3: {type: translate, shape: rt3, offset: [$p3_x, $p3_y, 0]}
+  pk4: {type: translate, shape: rt4, offset: [$p4_x, $p4_y, 0]}
+  pockets_half: {type: union, shapes: [pk1, pk2, pk3, pk4]}
+  pockets_other: {type: mirror, shape: pockets_half, plane: xz, offset: 0}
+  pockets_2d: {type: union, shapes: [pockets_half, pockets_other]}
+
+  # ---------------- solid body: tray with pockets + drafted tub, then the molded shell ----------------
+  tray_2d: {type: difference, shapes: [outline, pockets_2d]}
+  slab: {type: extrude, shape: tray_2d, axis: z, min: $z_bot, max: "$z_bot + $depth"}
+  tub_2d: {type: circle, radius: $tub_r, center: [0, 0], plane: xy}
+  tub: {type: loft, shape_start: tub_2d, shape_end: tub_2d, axis: z, min: $tub_bottom, max: "$z_bot + $depth", scale_start: $tub_draft, scale_end: 1.0}
+  body: {type: union, shapes: [slab, tub]}
+  hollow: {type: shell, shape: body, thickness: $t, mode: inward}
+
+  # open the bottom (outside the tub) and the tub top: one-sided molded shell
+  ring_cut_2d: {type: circle, radius: "$tub_r + 0.005", center: [0, 0], plane: xy}
+  bottom_2d: {type: difference, shapes: [outline, ring_cut_2d]}
+  bottom_cut: {type: extrude, shape: bottom_2d, axis: z, min: "$z_bot - 0.01", max: "$z_bot + $t + 0.001"}
+  tub_open_2d: {type: circle, radius: "$tub_r - $t", center: [0, 0], plane: xy}
+  tub_open: {type: extrude, shape: tub_open_2d, axis: z, min: "$z_bot + $depth - $t - 0.001", max: "$z_bot + $depth + 0.01"}
+
+  frame: {type: difference, shapes: [hollow, bottom_cut, tub_open], color: forestgreen}
+
+output:
+  frame: frame

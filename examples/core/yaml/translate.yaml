@@ -1,0 +1,19 @@
+name: translated_sphere
+bounds:
+  x: [-1.5, 3.5]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  offset_x: 2.0
+shapes:
+  base_sphere:
+    type: sphere
+    radius: 1.0
+    center: [0, 0, 0]
+  moved:
+    type: translate
+    shape: base_sphere
+    offset: [$offset_x, 0, 0]
+output: moved

@@ -1,0 +1,37 @@
+---
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        # PRs run the minimum supported python only; pushes to main run the full matrix.
+        python-version: ${{ github.event_name == 'pull_request' && fromJSON('["3.11"]') || fromJSON('["3.11", "3.12", "3.13"]') }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          pipx install uv
+          uv pip install --system -e .[graph,aero,import] matplotlib pytest aerosandbox
+      # The compiler tests run once, in the second step: with the incremental trace checked they test the
+      # same results (CUDA kernels are skipped without a GPU; the CPU runs the tracer and interpreter tests).
+      - name: Essential tests
+        run: pytest -s -m "not slow" --ignore=tests/compiler
+      - name: Compiler tests with the incremental trace checked against fresh traces
+        run: pytest -m "not slow" tests/compiler --incr-verify --compiler-strict

@@ -1,0 +1,16 @@
+<!-- Lucide style: an isometric cube whose three faces have three shades -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 2 21 7 12 12 3 7z" fill="currentColor" fill-opacity="0.15" />
+  <path d="M3 7 12 12 12 22 3 17z" fill="currentColor" fill-opacity="0.35" />
+  <path d="M21 7 21 17 12 22 12 12z" fill="currentColor" fill-opacity="0.6" />
+</svg>

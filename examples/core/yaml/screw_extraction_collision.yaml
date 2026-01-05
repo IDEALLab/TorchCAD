@@ -1,0 +1,78 @@
+name: screw_extraction_collision_demo
+# A M5x10 cap-head screw is pulled out of a blind hole along a curved Bezier
+# extraction path. A plate sits above the hole with a clearance hole sized for
+# the shaft (radius 3.0 mm) but TOO SMALL for the head (radius 4.25 mm). The
+# bezier path tries to pull straight up then arc out — but somewhere along the
+# arc the head jams against the plate.
+#
+# Use ``visualize_intersection_along_path("plate", "screw", "extract")`` to
+# show the worst-case (x*, t*) configuration as a still frame.
+bounds:
+  x: [-6.0, 18.0]
+  y: [-6.0, 6.0]
+  z: [-1.0, 26.0]
+  resolution: 192
+  batch_size: 1
+shapes:
+  # ---- M5 screw (moving body) ----
+  shaft_profile:
+    type: circle
+    radius: 2.5
+    center: [0.0, 0.0]
+    plane: xy
+  shaft:
+    type: extrude
+    shape: shaft_profile
+    axis: z
+    min: 0.0
+    max: 10.0
+  head_profile:
+    type: circle
+    radius: 4.25
+    center: [0.0, 0.0]
+    plane: xy
+  head_solid:
+    type: extrude
+    shape: head_profile
+    axis: z
+    min: 10.0
+    max: 13.0
+  slot:
+    type: box
+    size: [6.0, 1.2, 1.6]
+    center: [0.0, 0.0, 12.2]
+  screw_solid:
+    type: union
+    shapes: [shaft, head_solid]
+  screw:
+    type: difference
+    shapes: [screw_solid, slot]
+
+  # ---- Plate with clearance hole (static obstacle) ----
+  plate_solid:
+    type: box
+    size: [16.0, 10.0, 3.0]
+    center: [0.0, 0.0, 17.5]
+  hole_profile:
+    type: circle
+    radius: 3.0
+    center: [0.0, 0.0]
+    plane: xy
+  hole:
+    type: extrude
+    shape: hole_profile
+    axis: z
+    min: 15.0
+    max: 20.0
+  plate:
+    type: difference
+    shapes: [plate_solid, hole]
+
+paths:
+  extract:
+    type: bezier
+    shape: screw
+    p1: [0.0, 0.0, 12.0]    # pull straight up
+    p2: [10.0, 0.0, 18.0]   # arc out to +X
+    p3: [14.0, 0.0, 18.0]   # end clear to the side
+output: [plate, screw]

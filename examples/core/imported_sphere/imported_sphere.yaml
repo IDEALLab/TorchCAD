@@ -1,0 +1,32 @@
+name: imported_sphere_example
+
+# Demonstrates the imported_sdf_lookup primitive: a sparse-brick SDF baked from
+# an imported mesh / B-rep (here a small sphere) and loaded as a Shape.
+#
+# Bake an asset of your own with:
+#     torchcad import my_part.stp -o my_part.safetensors          # ~90% of parts
+#     torchcad import my_part.stp -o my_part.safetensors -q fine  # ~99.8%
+#
+# The committed sphere.safetensors here is intentionally tiny (G16/B4 override)
+# to keep the example small; real bakes use the normal/fine presets.
+
+bounds:
+  x: [-2.0, 2.0]
+  y: [-1.5, 1.5]
+  z: [-1.5, 1.5]
+  resolution: 64
+  batch_size: 1
+
+shapes:
+  # The imported asset. No placement params — compose with translate/rotate/scale.
+  ball:
+    type: imported_sdf_lookup
+    asset: ./sphere.safetensors
+
+  # Placement is done with the existing transform ops, exactly like neural3d.
+  moved:
+    type: translate
+    shape: ball
+    offset: [0.5, 0.0, 0.0]
+
+output: moved

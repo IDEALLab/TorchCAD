@@ -1,0 +1,62 @@
+name: crossed_rods
+# Two finite rods crossing 0.1 apart; the moving one slides so the crossing passes beyond the fixed rod's end, then beyond its own end. Faces: both sides.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  fixed_x: 0.0
+  fixed_y: 0.0
+  fixed_z: 0.0
+  fixed_rx: 0.0
+  fixed_ry: 0.0
+  fixed_rz: 0.0
+  slider_x: 0.0
+  slider_y: 0.0
+  slider_z: 0.3
+  slider_rx: 0.0
+  slider_ry: 0.0
+  slider_rz: -75.0
+shapes:
+  fixed_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xz
+  fixed_shape:
+    type: extrude
+    shape: fixed_disk
+    axis: y
+    min: -0.6
+    max: 0.6
+  slider_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xz
+  slider_shape:
+    type: extrude
+    shape: slider_disk
+    axis: y
+    min: -0.4
+    max: 0.4
+  turned_fixed:
+    type: rotate
+    shape: fixed_shape
+    rotation_vector: [$fixed_rx, $fixed_ry, $fixed_rz]
+  fixed:
+    type: translate
+    shape: turned_fixed
+    offset: [$fixed_x, $fixed_y, $fixed_z]
+  turned_slider:
+    type: rotate
+    shape: slider_shape
+    rotation_vector: [$slider_rx, $slider_ry, $slider_rz]
+  slider:
+    type: translate
+    shape: turned_slider
+    offset: [$slider_x, $slider_y, $slider_z]
+output: [fixed, slider]

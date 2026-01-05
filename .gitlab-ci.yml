@@ -1,0 +1,29 @@
+---
+build-documentation:
+  stage: build
+  image: python:slim
+  script:
+    - pip install zensical mkdocstrings-python
+    - python docs/fetch_fonts.py
+    - zensical build --clean --config-file docs/zensical.toml
+  artifacts:
+    paths:
+      - docs/site
+
+publish-web:
+  stage: deploy
+  image: alpine
+  needs: [build-documentation]
+  before_script:
+    - apk add --no-cache openssh-client rsync
+    - eval $(ssh-agent -s)
+    - printf '%s\n' "$PUBLISH_KEY" | tr -d '\r' | ssh-add -
+    - host="${PUBLISH_URL%:*}"
+    - host="${host#*@}"
+    - install -d -m 700 ~/.ssh
+    - ssh-keyscan "$host" 2>/dev/null >> ~/.ssh/known_hosts
+  script:
+    - rsync -vaz --delete-after --exclude=.htpasswd --exclude=.htaccess
+       docs/site/ "${PUBLISH_URL%/}/"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"

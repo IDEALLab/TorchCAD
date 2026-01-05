@@ -1,0 +1,286 @@
+name: stingray_uav
+# X-58 Stingray-style UAV, fully parametric.
+# Fuselage: wide flattened blended body from bezier surfaces -- a TOP patch and
+# a BOTTOM patch spanning from the centerline profiles to a shared side chine
+# curve (right half), clipped by the chine plan outline + symmetry plane,
+# intersected to a closed half-body and mirrored to the full fuselage.
+# Wings: swept CST surfaces blended into the shoulder. Tail: canted V-fins from
+# extruded CST profiles, mounted outboard on the wide aft body.
+# Axes: x = chord (nose at +x), y = span, z = up.
+bounds:
+  # roomy margins so param sweeps (long fuselage, big/steep fins) never get
+  # sliced off at the domain wall; resolution scaled to keep voxel density
+  x: [-2.9, 1.6]
+  y: [-2.1, 2.1]
+  z: [-0.65, 1.0]
+  resolution: 224
+  batch_size: 1
+
+params:
+  # Robustness-tested envelope (14-variant sweep, all watertight + artifact-free):
+  #   fus_len 2.4-3.2 | fus_half_width <=0.75 | fus_tail_half_width 0.15-0.45
+  #   fus_tail_height 0.0-0.12 | fus_bottom_depth <=0.30
+  #   vtail_cant 15-60 deg | vtail_chord <=0.55 | vtail_span <=1.0
+  #   wing_half_span <=1.9
+  # Outside these, first check: parts leaving the domain bounds (bbox margin in
+  # snapshot summary.json) and thin fins aliasing at low resolution.
+  # ---- fuselage ----
+  fus_nose_x: 1.2            # nose tip position
+  fus_len: 3.0               # nose-to-tail length (tail at fus_nose_x - fus_len)
+  fus_half_width: 0.46       # max chine half-width
+  fus_tail_half_width: 0.34  # chine half-width at the tail (very wide flat closure)
+  fus_top_height: 0.3        # max deck height above z=0
+  fus_tail_height: 0.02      # deck height at the tail: top/bottom meet in a thin
+                             # HORIZONTAL knife edge -> flat wide diamond sections
+  fus_bottom_depth: 0.15     # max keel depth below z=0
+  chine_r: 0.35              # cross-section flatness at the chine (0=flat)
+  top_r: 0.8                 # top cross-section roundness
+  bottom_r: 0.6              # belly cross-section roundness
+  # ---- main wing ----
+  wing_half_span: 1.7
+  wing_root_chord: 0.7
+  wing_taper: 0.55           # tip chord = root * (1 - taper)
+  wing_sweep_aft: 1.1        # aft shift of the tip quarter-chord
+  wing_dihedral_deg: -3.0
+  wing_washout_deg: 2.0
+  wing_x: -0.05              # root quarter-chord position
+  wing_z: 0.0
+  wing_root_frac: 0.65       # wing root sits at this fraction of the fuselage
+                             # half-width, so it tracks the body when you resize
+                             # it. Keep < 1 (the chine half-width at the wing) so
+                             # the root stays buried inside the fuselage -> no
+                             # wing-body gap. wing_half_span stays the tip
+                             # semi-span; only the root moves outboard.
+  # ---- V-tail (mount is DERIVED from the fuselage params, so the fins
+  # follow the body when you resize it) ----
+  vtail_chord: 0.38          # fin root chord
+  vtail_span: 0.7            # blade length (root -> tip along the canted axis)
+  vtail_cant_deg: 40.0       # cant up from horizontal
+  vtail_sweep_deg: 25.0      # fin quarter-chord sweep (in the canted fin plane)
+  vtail_taper: 0.45          # tip chord = (1 - taper) * root chord
+  vtail_x_fwd: 0.48          # fin root LE this far forward of the tail end
+  vtail_y_frac: 0.45         # mount at this fraction of the tail half-width
+
+workplanes:
+  plan_wp:
+    base: xy          # z = 0 plane: chine outline
+  side_wp:
+    base: xz          # y = 0 plane: centerline profiles
+  # Canted mounts for the V-tail fins. A base xz plane has span axis (normal)
+  # -y; rotating it about x by (180 + cant) points the span up-and-outboard to
+  # +y at `cant` degrees above horizontal (the right fin), and by -cant gives
+  # the mirror-image left fin (span up-and-outboard to -y). The cst_wing built
+  # on each plane is a true tilted lifting surface, so the VLM samples it as a
+  # canted fin (real side force), not a raised flat wing.
+  vtail_wp_r:
+    base: xz
+    rotate: "180 + $vtail_cant_deg"
+    rotate_axis: x
+  vtail_wp_l:
+    base: xz
+    rotate: "-$vtail_cant_deg"
+    rotate_axis: x
+
+curves:
+  # side chine line, nose -> tail, in the z=0 plane (u, v) = (x, y)
+  chine:
+    control_points:
+      - [$fus_nose_x, 0.0]
+      - [$fus_nose_x - 0.22*$fus_len, $fus_half_width]
+      - [$fus_nose_x - 0.72*$fus_len, 0.9*$fus_half_width]
+      - [$fus_nose_x - $fus_len, $fus_tail_half_width]
+    workplane: plan_wp
+    color: blue
+  # top centerline ridge, nose -> tail, (u, v) = (x, z)
+  top_profile:
+    control_points:
+      - [$fus_nose_x, 0.0]
+      - [$fus_nose_x - 0.17*$fus_len, 0.83*$fus_top_height]
+      - [$fus_nose_x - 0.57*$fus_len, $fus_top_height]
+      - [$fus_nose_x - $fus_len, $fus_tail_height]
+    workplane: side_wp
+    color: red
+  # bottom centerline keel, nose -> tail, (u, v) = (x, z)
+  bottom_profile:
+    control_points:
+      - [$fus_nose_x, 0.0]
+      - [$fus_nose_x - 0.17*$fus_len, -0.73*$fus_bottom_depth]
+      - [$fus_nose_x - 0.57*$fus_len, -$fus_bottom_depth]
+      - [$fus_nose_x - $fus_len, -0.07*$fus_bottom_depth]
+    workplane: side_wp
+    color: green
+
+shapes:
+  # ---- fuselage: top + bottom bezier patches, right half, mirrored ----
+  top_surface:
+    type: bezier_surface
+    curve1: chine
+    curve2: top_profile
+    r1: $chine_r
+    r2: $top_r
+  bottom_surface:
+    type: bezier_surface
+    curve1: chine
+    curve2: bottom_profile
+    r1: $chine_r
+    r2: $bottom_r
+    flip: true
+
+  # clip to the plan outline: the same chine curve as a halfplane (infinite in z)
+  plan_clip:
+    type: bezier_halfplane
+    curve: chine
+
+  # straight trailing edge: cut the body at the tail plane. Without this the
+  # plan outline is closed by the chine's tangent extrapolation, which makes a
+  # curvy swallow-tail shape in the plan view
+  te_clip:
+    type: formula3d
+    expression: "$nose - $len - x"
+    nose: $fus_nose_x
+    len: $fus_len
+
+  # Mirror the HALF-SPACES and intersect -- do NOT mirror a clipped half-solid
+  # and union it. Unioning halves that overlap past y=0 makes `max` follow each
+  # patch's EXTRAPOLATED tail, which rises above the true surface: that leaves a
+  # raised welt across the overlap band ending in a hard step where the clip
+  # stops (invisible at low res, a sharp seam at high res). A blend_union
+  # instead deposits a ln(2)/k bead along the same line. Intersecting the
+  # mirrored half-spaces makes `min` pick the TRUE (lower) surface on each side
+  # and discard the rising extrapolation, so the centerline is exactly the patch
+  # surface: no welt, no step, no bead, and C1-smooth across y = 0.
+  top_surface_l:
+    type: mirror
+    shape: top_surface
+    plane: xz
+    offset: 0
+  bottom_surface_l:
+    type: mirror
+    shape: bottom_surface
+    plane: xz
+    offset: 0
+  plan_clip_l:
+    type: mirror
+    shape: plan_clip
+    plane: xz
+    offset: 0
+
+  fuselage:
+    type: intersection
+    shapes: [top_surface, top_surface_l, bottom_surface, bottom_surface_l,
+             plan_clip, plan_clip_l, te_clip]
+
+  # ---- airfoils ----
+  wing_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.12, 0.15, 0.15, 0.14, 0.13, 0.11, 0.10, 0.09]
+    lower_weights: [-0.08, -0.10, -0.09, -0.08, -0.07, -0.06, -0.05, -0.04]
+    leading_edge_weight: 0.02
+    te_thickness: 0.02
+    center: [0.0, 0.0]
+    plane: xz
+
+  tail_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.10, 0.13, 0.13, 0.12, 0.11, 0.09, 0.08, 0.07]
+    lower_weights: [-0.10, -0.13, -0.13, -0.12, -0.11, -0.09, -0.08, -0.07]
+    leading_edge_weight: 0.0
+    te_thickness: 0.02
+    center: [0.0, 0.0]
+    plane: xz
+
+  # ---- swept main wings: CST half wing + mirror ----
+  wing_half:
+    type: cst_wing
+    airfoil: wing_airfoil
+    # Root the exposed wing at the fuselage flank, not the centerline: `offset`
+    # slides the cst_wing root outboard along the span axis to
+    # wing_root_frac * fus_half_width, and the span is shortened by the same
+    # amount so the TIP stays pinned at wing_half_span (only the root moves).
+    # offset rides the wing's intrinsic root frame (not a translate wrapper), so
+    # the aero section sampler places the VLM lattice at this true spanwise root
+    # too -- the solve sees the exposed wing with the fuselage carry-through as a
+    # centerline gap.
+    offset: "$wing_root_frac*$fus_half_width"
+    span: "$wing_half_span - $wing_root_frac*$fus_half_width"
+    chord: "$wing_root_chord*(1.0 - $wing_taper*eta)"
+    # Root quarter-chord placed via wing_x/wing_z folded straight into the
+    # centerline (a constant x/z shift is equivalent to translating the wing).
+    # This keeps the exported cst_wing AT its true aircraft location so the aero
+    # section sampler -- which reads this centerline directly -- sees the real
+    # wing. A translate wrapper would be invisible to the sampler and would drop
+    # the wing_x/wing_z gradient from the aero solve.
+    centerline_x: "$wing_x - $wing_sweep_aft*eta"
+    centerline_z: "$wing_z + tan($wing_dihedral_deg)*$wing_half_span*eta"
+    twist: "-$wing_washout_deg*eta"
+
+  wing_left:
+    type: mirror
+    shape: wing_half
+    plane: xz
+    offset: 0
+
+  wings:
+    type: union
+    shapes: [wing_half, wing_left]
+
+  # ---- V-tail: canted CST fins (real lifting surfaces, so the VLM samples
+  # them). Each fin is a cst_wing built on its canted workplane, positioned by
+  # the same fuselage-derived mount as before, so the fins track any body
+  # resize. Placement math (right fin; c = vtail_cant_deg, MY = mount_y):
+  #   * the workplane's `offset` slides the root along the canted span axis
+  #     (0, cos c, sin c); a constant `centerline_z` slides it along the tilted
+  #     thickness axis (0, sin c, -cos c). Solving root_y = MY, root_z = 0 gives
+  #     offset = MY*cos(c) and centerline_z = MY*sin(c) -- the root lands at the
+  #     tail deck (z = 0, buried inboard of the chine -> fused, no gap) and the
+  #     blade cants up-and-out from there. The left fin negates centerline_z.
+  #   * centerline_x places the root c/4 just forward of the tail end and sweeps
+  #     the c/4 aft along the span (horizontal projection span*cos(c)).
+  vtail_right:
+    type: cst_wing
+    airfoil: tail_airfoil
+    span: $vtail_span
+    chord: "$vtail_chord*(1.0 - $vtail_taper*eta)"
+    centerline_x: "($fus_nose_x - $fus_len + $vtail_x_fwd) - 0.25*$vtail_chord - tan($vtail_sweep_deg)*$vtail_span*cos($vtail_cant_deg)*eta"
+    centerline_z: "$vtail_y_frac*$fus_tail_half_width*sin($vtail_cant_deg)"
+    twist: "0"
+    workplane: vtail_wp_r
+    offset: "$vtail_y_frac*$fus_tail_half_width*cos($vtail_cant_deg)"
+
+  vtail_left:
+    type: cst_wing
+    airfoil: tail_airfoil
+    span: $vtail_span
+    chord: "$vtail_chord*(1.0 - $vtail_taper*eta)"
+    centerline_x: "($fus_nose_x - $fus_len + $vtail_x_fwd) - 0.25*$vtail_chord - tan($vtail_sweep_deg)*$vtail_span*cos($vtail_cant_deg)*eta"
+    centerline_z: "-$vtail_y_frac*$fus_tail_half_width*sin($vtail_cant_deg)"
+    twist: "0"
+    workplane: vtail_wp_l
+    offset: "$vtail_y_frac*$fus_tail_half_width*cos($vtail_cant_deg)"
+
+  # soft union for the wings (nice wing-body fairing). The fins stay a HARD
+  # union: near the thin aft deck a blend_union lets the fin SDF "shine
+  # through" and embosses its silhouette on the belly surface
+  body_blend:
+    type: blend_union
+    kind: exp
+    shapes: [fuselage, wings]
+    k: 45.0
+
+  aircraft:
+    type: union
+    shapes: [body_blend, vtail_right, vtail_left]
+
+# Multi-body output: export the STARBOARD lifting surfaces only -- the half-wing
+# `wing_half` and the right fin `vtail_right` -- as raw cst_wings so the aero
+# assembly can reach their section samplers (a union-only output drops the
+# sampler -> "no wing-bearing shapes"). The solver mirrors each one-sided surface
+# about the symmetry plane to build the port side, so exporting `vtail_left` too
+# would double-mirror the fins onto their own reflections (coincident panels ->
+# singular VLM -> checkerboard dCp). `vtail_left` therefore stays a plain shape,
+# reachable only through the `aircraft` union so it is still meshed and drawn.
+# `aircraft` is the full meshed body; `render:` limits the drawn geometry to it
+# so the viewport shows the whole assembled aircraft while the bare lifting
+# surfaces stay reachable for the solver without being drawn.
+output: [wing_half, vtail_right, aircraft]
+render: [aircraft]

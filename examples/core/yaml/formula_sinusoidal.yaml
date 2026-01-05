@@ -1,0 +1,29 @@
+name: formula_sinusoidal
+bounds:
+  x: [-4.0, 4.0]
+  y: [-4.0, 4.0]
+  z: [-4.0, 4.0]
+  resolution: 512
+  batch_size: 1
+
+params:
+  # Base radius
+  r: 2.0
+  # Wave amplitude
+  amp: 0.2
+  # Radial frequency (number of waves around circumference)
+  freq: 6.0
+
+shapes:
+  # Sinusoidal surface with polar pattern
+  # Distance from origin varies sinusoidally based on angle
+  # atan2(y, x) returns angle in degrees [-180°, 180°]
+  # sin() takes degrees as input, creating the wave pattern
+  sinusoidal_cylinder:
+    type: formula3d
+    expression: "sqrt(x^2 + y^2) - $r - $amp * sin($freq * atan2(y, x)) + abs(z) - 1.0"
+    r: $r
+    amp: $amp
+    freq: $freq
+
+output: sinusoidal_cylinder

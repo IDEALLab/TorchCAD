@@ -1,0 +1,19 @@
+name: neural_sphere_example
+
+bounds:
+  x: [-1.5, 1.5]
+  y: [-1.5, 1.5]
+  z: [-1.5, 1.5]
+  resolution: 512
+  batch_size: 1
+
+params:
+  sphere_latent: 0  # Normalized latent in [-1, 1]: -1=small, 0=medium, 1=large
+
+shapes:
+  learned_sphere:
+    type: neural3d
+    path: .  # inference.py is in same directory as this YAML
+    latent: $sphere_latent
+
+output: learned_sphere

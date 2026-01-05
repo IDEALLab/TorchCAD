@@ -1,0 +1,46 @@
+name: complex_revolved_shape
+bounds:
+  x: [-4.0, 4.0]
+  y: [-2.0, 2.0]
+  z: [-4.0, 4.0]
+  resolution: 512
+  batch_size: 1
+params:
+  profile_width: 1.5
+  profile_height: 3.0
+  major_radius: 2.0
+  notch_radius: 0.4
+shapes:
+  base_rect:
+    type: rectangle
+    size: [$profile_width, $profile_height]
+    center: [$major_radius, 0.0]
+    plane: xy
+  notch_top:
+    type: circle
+    radius: $notch_radius
+    center: [2.5, 1.0]
+    plane: xy
+  notch_bottom:
+    type: circle
+    radius: $notch_radius
+    center: [2.5, -1.0]
+    plane: xy
+  bump:
+    type: circle
+    radius: 0.3
+    center: [1.3, 0.0]
+    plane: xy
+  profile_with_notches:
+    type: difference
+    shapes: [base_rect, notch_top, notch_bottom]
+  profile_with_bump:
+    type: union
+    shapes: [profile_with_notches, bump]
+  result:
+    type: revolve
+    shape: profile_with_bump
+    axis: y
+    start_angle: 0
+    end_angle: 270
+output: result

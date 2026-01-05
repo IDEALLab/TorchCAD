@@ -1,0 +1,46 @@
+name: taps_small
+# Small CSG tree for named taps:
+# part = difference(intersection(union(a, b, b_copy), slab), hole).
+# b_copy is identical to b: CSE merges their computation, both names stay.
+bounds:
+  x: [-1.5, 1.5]
+  y: [-1.5, 1.5]
+  z: [-1.5, 1.5]
+  resolution: 64
+  batch_size: 1
+params:
+  r_a: 0.6
+  r_b: 0.5
+  slab_w: 1.2
+  r_hole: 0.25
+shapes:
+  a:
+    type: sphere
+    radius: $r_a
+    center: [-0.4, 0, 0]
+  b:
+    type: sphere
+    radius: $r_b
+    center: [0.4, 0, 0]
+  b_copy:
+    type: sphere
+    radius: $r_b
+    center: [0.4, 0, 0]
+  lobes:
+    type: union
+    shapes: [a, b, b_copy]
+  slab:
+    type: box
+    size: [2.0, $slab_w, 0.8]
+    center: [0, 0, 0]
+  body:
+    type: intersection
+    shapes: [lobes, slab]
+  hole:
+    type: sphere
+    radius: $r_hole
+    center: [0, 0, 0]
+  part:
+    type: difference
+    shapes: [body, hole]
+output: part

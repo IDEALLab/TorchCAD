@@ -1,0 +1,29 @@
+name: crossing_axis_test
+bounds:
+  x: [-2.0, 2.0]
+  y: [-1.0, 1.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  rect_width: 1.0
+  rect_height: 0.25
+  rotation_angle: 45
+shapes:
+  base_rect:
+    type: rectangle
+    size: [$rect_width, $rect_height]
+    center: [0.0, 0.25]
+    plane: xy
+  rotated_rect:
+    type: rotate
+    shape: base_rect
+    axis: z
+    angle: $rotation_angle
+  result:
+    type: revolve
+    shape: rotated_rect
+    axis: y
+    start_angle: 0
+    end_angle: 270
+output: result

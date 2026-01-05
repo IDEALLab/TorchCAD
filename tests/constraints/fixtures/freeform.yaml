@@ -1,0 +1,205 @@
+# Freeform faces (no plane, no axis): a sphere, a scaled sphere (egg), a Bezier pod, a wavy formula3d blob and an
+# extruded formula2d ellipse (prism). A plate (fixed) and a dome (a fixed sphere).
+#   ball_on_plate:       Tangent, the ball sits on the plate top (point contact).
+#   egg_on_dome:         Tangent between two freeform faces.
+#   pod_above_plate:     Distance closest, the pod's Bezier bottom 0.15 above the plate.
+#   blob_clear_of_plate: Gap minimum 0.3 (it holds already: nothing moves).
+#   prism_on_plate:      Tangent, the prism lies on its side along a line.
+# Tangent on freeform faces is local, as in CAD: a tilted start can stop on a rim or corner (not tangent).
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+name: freeform
+bounds:
+  x:
+  - -2
+  - 2
+  y:
+  - -2
+  - 2
+  z:
+  - -2
+  - 2
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  dome_x: -0.9
+  dome_y: 0.6
+  dome_z: -0.15
+  dome_rx: 0.0
+  dome_ry: 0.0
+  dome_rz: 0.0
+  ball_x: 0.9
+  ball_y: 0.5
+  ball_z: 0.9
+  ball_rx: 15.0
+  ball_ry: 0.0
+  ball_rz: 0.0
+  egg_x: -0.6
+  egg_y: 0.6
+  egg_z: 1.0
+  egg_rx: 20.0
+  egg_ry: 0.0
+  egg_rz: 0.0
+  pod_x: 0.6
+  pod_y: -0.6
+  pod_z: 0.9
+  pod_rx: -10.0
+  pod_ry: 0.0
+  pod_rz: 0.0
+  blob_x: -0.8
+  blob_y: -0.5
+  blob_z: 0.8
+  blob_rx: 0.0
+  blob_ry: 0.0
+  blob_rz: 0.0
+  prism_x: 0.0
+  prism_y: 0.0
+  prism_z: 1.2
+  prism_rx: 0.0
+  prism_ry: 0.0
+  prism_rz: 0.0
+output:
+- plate
+- dome
+- ball
+- egg
+- pod
+- blob
+- prism
+shapes:
+  plate_shape:
+    type: box
+    size: [3.2, 2.4, 0.4]
+    center: [0, 0, -0.2]
+  dome_shape:
+    type: sphere
+    radius: 0.5
+    center: [0, 0, 0]
+  ball_shape:
+    type: sphere
+    radius: 0.25
+    center: [0, 0, 0]
+  egg_ball:
+    type: sphere
+    radius: 0.25
+    center: [0, 0, 0]
+  egg_shape:
+    type: scale
+    shape: egg_ball
+    factor: [1.5, 1.0, 0.7]
+  pod_top:
+    type: bezier_surface
+    control_net:
+    - - [-0.4, -0.3, 0.1]
+      - [-0.4, -0.1, 0.1]
+      - [-0.4, 0.1, 0.1]
+      - [-0.4, 0.3, 0.1]
+    - - [-0.13, -0.3, 0.1]
+      - [-0.13, -0.1, 0.1]
+      - [-0.13, 0.1, 0.1]
+      - [-0.13, 0.3, 0.1]
+    - - [0.13, -0.3, 0.1]
+      - [0.13, -0.1, 0.1]
+      - [0.13, 0.1, 0.1]
+      - [0.13, 0.3, 0.1]
+    - - [0.4, -0.3, 0.1]
+      - [0.4, -0.1, 0.1]
+      - [0.4, 0.1, 0.1]
+      - [0.4, 0.3, 0.1]
+  pod_bottom:
+    type: bezier_surface
+    flip: true
+    control_net:
+    - - [-0.4, -0.3, -0.1]
+      - [-0.4, -0.1, -0.1]
+      - [-0.4, 0.1, -0.1]
+      - [-0.4, 0.3, -0.1]
+    - - [-0.13, -0.3, -0.1]
+      - [-0.13, -0.1, -0.25]
+      - [-0.13, 0.1, -0.25]
+      - [-0.13, 0.3, -0.1]
+    - - [0.13, -0.3, -0.1]
+      - [0.13, -0.1, -0.25]
+      - [0.13, 0.1, -0.25]
+      - [0.13, 0.3, -0.1]
+    - - [0.4, -0.3, -0.1]
+      - [0.4, -0.1, -0.1]
+      - [0.4, 0.1, -0.1]
+      - [0.4, 0.3, -0.1]
+  pod_clip:
+    type: box
+    center: [0, 0, 0]
+    size: [0.8, 0.6, 1.0]
+  pod_shape:
+    type: intersection
+    shapes: [pod_top, pod_bottom, pod_clip]
+  blob_shape: {type: formula3d, expression: sqrt(x*x + y*y + z*z) - 0.2 + 0.03*sin(12*x)*sin(12*y)}
+  prism_profile: {type: formula2d, plane: xz, expression: sqrt(x*x/0.09 + z*z/0.0225) - 1}
+  prism_shape: {type: extrude, shape: prism_profile, axis: y, min: -0.3, max: 0.3}
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_dome:
+    type: rotate
+    shape: dome_shape
+    rotation_vector: [$dome_rx, $dome_ry, $dome_rz]
+  dome:
+    type: translate
+    shape: turned_dome
+    offset: [$dome_x, $dome_y, $dome_z]
+  turned_ball:
+    type: rotate
+    shape: ball_shape
+    rotation_vector: [$ball_rx, $ball_ry, $ball_rz]
+  ball:
+    type: translate
+    shape: turned_ball
+    offset: [$ball_x, $ball_y, $ball_z]
+  turned_egg:
+    type: rotate
+    shape: egg_shape
+    rotation_vector: [$egg_rx, $egg_ry, $egg_rz]
+  egg:
+    type: translate
+    shape: turned_egg
+    offset: [$egg_x, $egg_y, $egg_z]
+  turned_pod:
+    type: rotate
+    shape: pod_shape
+    rotation_vector: [$pod_rx, $pod_ry, $pod_rz]
+  pod:
+    type: translate
+    shape: turned_pod
+    offset: [$pod_x, $pod_y, $pod_z]
+  turned_blob:
+    type: rotate
+    shape: blob_shape
+    rotation_vector: [$blob_rx, $blob_ry, $blob_rz]
+  blob:
+    type: translate
+    shape: turned_blob
+    offset: [$blob_x, $blob_y, $blob_z]
+  turned_prism:
+    type: rotate
+    shape: prism_shape
+    rotation_vector: [$prism_rx, $prism_ry, $prism_rz]
+  prism:
+    type: translate
+    shape: turned_prism
+    offset: [$prism_x, $prism_y, $prism_z]
+constraints:
+  ball_on_plate: {face_a: plate_shape/top, face_b: ball_shape, type: tangent}
+  egg_on_dome: {face_a: dome_shape, face_b: egg_shape/egg_ball, type: tangent}
+  pod_above_plate: {distance: 0.15, face_a: plate_shape/top, face_b: pod_shape/pod_bottom, to: closest, type: distance}
+  blob_clear_of_plate: {face_a: plate_shape/top, face_b: blob_shape, minimum: 0.3, type: gap}
+  prism_on_plate: {face_a: plate_shape/top, face_b: prism_shape/prism_profile, type: tangent}

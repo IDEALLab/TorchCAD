@@ -1,0 +1,87 @@
+name: cable_routed
+# Phase 3 demo: two ported components (motor + esc) joined by a routed cable,
+# placed the RECOMMENDED way -- each component is BUILT AT THE ORIGIN with its
+# port, then dropped into the scene with a `translate` op.
+#
+# Why translate, not center: a port is glued to a component only through
+# TRANSFORM ops (translate/rotate/...), which propagate the datum. A port does
+# NOT ride a primitive's `center` param. So here, editing a component's translate
+# `offset` moves the box AND its port together -- and because the cable resolves
+# its endpoints from those ports, the CABLE FOLLOWS automatically. Contrast the
+# old style (position the box via its primitive `center`, declare the port at an
+# absolute `origin`): moving `center` shifts the box but leaves the port behind
+# at its old absolute origin, so the cable detaches from the connector.
+#
+# Construction: each component is built centered at the origin with a LOCAL port
+# origin, then translated into place. motor: body center (0,0,0) + power_out at
+# local (1,0,0) -> translate (0,0,0)  => world port (1,0,0). esc: body center
+# (0,0,0) + power_in at local (-1,0,0) -> translate (10,0,0) => world port
+# (9,0,0). The union's children are named `motor`/`esc`, so merge_datums yields
+# the keys `motor.power_out` / `esc.power_in` the cable references.
+#
+# A port's 'direction' is the cable's FLOW direction at that end: the cable
+# leaves the start port along +start.direction and continues *through* the end
+# port along +end.direction. Both ports here point +x (start -> end), so the
+# end direction points INTO the esc (the travel direction), not back outward --
+# this keeps the spline from overshooting/hooking past the connector.
+#
+# Expected (batch element 0):
+#   resolved start port origin   = (1, 0, 0)   == cable centerline[0]
+#   resolved end   port origin   = (9, 0, 0)   == cable centerline[-1]
+#   min_bend_radius              ~= 1.34 (the via knot bows the cable up in +y)
+#   min_clearance(wire_1, esc)   == 0.0  (the cable endpoint sits ON the esc face
+#                                         by construction)
+#   min_clearance(wire_1, clip)  == 1.5  (clip is a third obstacle off the route,
+#                                         +z of the via apex -> positive clearance)
+bounds:
+  x: [-2.0, 12.0]
+  y: [-3.0, 5.0]
+  z: [-3.0, 3.0]
+  resolution: 128
+  batch_size: 1
+shapes:
+  motor_body:
+    type: box
+    size: [2.0, 2.0, 2.0]
+    center: [0.0, 0.0, 0.0]
+  motor_built:
+    type: add_port
+    shape: motor_body
+    name: power_out
+    origin: [1.0, 0.0, 0.0]
+    direction: [1.0, 0.0, 0.0]
+  motor:
+    type: translate
+    shape: motor_built
+    offset: [0, 0, 0.0]
+  esc_body:
+    type: box
+    size: [2.0, 2.0, 2.0]
+    center: [0.0, 0.0, 0.0]
+  esc_built:
+    type: add_port
+    shape: esc_body
+    name: power_in
+    origin: [-1.0, 0.0, 0.0]
+    direction: [1.0, 0.0, 0.0]
+  esc:
+    type: translate
+    shape: esc_built
+    offset: [10.0, 0.0, 0.0]
+  assembly:
+    type: union
+    shapes: [motor, esc]
+  wire_1:
+    type: cable
+    start: assembly.motor.power_out
+    end: assembly.esc.power_in
+    via: [[5.0, 2.0, 0.0]]
+    radius: 0.5
+    color: blue
+  clip:
+    # A third obstacle off the route: sits +z of the via apex (5, 2, 0), so the
+    # cable centerline clears it -> min_clearance(wire_1, clip) == 1.5.
+    type: sphere
+    radius: 0.5
+    center: [5.0, 2.0, 2.0]
+output: [assembly, wire_1, clip]

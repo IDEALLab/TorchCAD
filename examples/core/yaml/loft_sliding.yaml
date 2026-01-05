@@ -1,0 +1,32 @@
+name: loft_sliding
+bounds:
+  x: [-2.0, 4.0]
+  y: [-2.0, 2.0]
+  z: [-0.5, 3.5]
+  resolution: 512
+  batch_size: 1
+params:
+  radius: 0.8
+  side: 1.5
+  height: 3.0
+shapes:
+  bottom_circle:
+    type: circle
+    radius: $radius
+    center: [0, 0]
+    plane: xy
+  top_square:
+    type: rectangle
+    size: [$side, $side]
+    center: [0, 0]
+    plane: xy
+  lofted:
+    type: loft
+    shape_start: bottom_circle
+    shape_end: top_square
+    axis: z
+    min: 0
+    max: $height
+    pos_start: [0, 0]
+    pos_end: [2, 0]
+output: lofted

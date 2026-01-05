@@ -1,0 +1,36 @@
+name: bezier_surface_smooth_arch
+
+bounds:
+  x: [-2.5, 2.5]
+  y: [-2.0, 2.0]
+  z: [-1.5, 2.5]
+  resolution: 128
+  batch_size: 1
+
+workplanes:
+  left_wp:
+    base: yz
+    offset: -1.5
+  right_wp:
+    base: yz
+    offset: 1.5
+
+curves:
+  left_arch:
+    control_points: [[-1.5, 0], [-1.5, 2.0], [1.5, 2.0], [1.5, 0]]
+    workplane: left_wp
+    color: blue
+  right_arch:
+    control_points: [[-1.0, 0], [-1.0, 1.5], [1.0, 1.5], [1.0, 0]]
+    workplane: right_wp
+    color: red
+
+shapes:
+  arch:
+    type: bezier_surface
+    curve1: left_arch
+    curve2: right_arch
+    r1: 0.05
+    r2: 0.05
+
+output: arch

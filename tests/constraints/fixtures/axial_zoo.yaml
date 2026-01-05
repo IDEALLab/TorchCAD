@@ -1,0 +1,190 @@
+# A fixed rod (along z) and 5 bodies with axial faces, each posed off the rod: a cone (turned rectangle,
+# revolved), a tube (revolved rectangle: inner and outer wall), a torus (revolved circle), an arc (120 deg partial
+# revolve) and a can (extruded circle, mirrored, scaled 1.5).
+# The constraints at the end of the file: each body turns coaxial with the rod, by one of its curved faces (the outer
+# wall). The commented entries are alternatives that use the inner walls: uncomment one in place of the active entry
+# of the same body. A solver (outside TorchCAD) moves the bodies.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+name: axial_zoo
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  rod_x: 0.0
+  rod_y: 0.0
+  rod_z: 0.0
+  rod_rx: 0.0
+  rod_ry: 0.0
+  rod_rz: 0.0
+  cone_x: 1.0
+  cone_y: 0.8
+  cone_z: 0.6
+  cone_rx: 20.0
+  cone_ry: 10.0
+  cone_rz: 0.0
+  tube_x: -1.0
+  tube_y: 0.8
+  tube_z: -0.5
+  tube_rx: 0.0
+  tube_ry: 30.0
+  tube_rz: 10.0
+  torus_x: 1.0
+  torus_y: -0.9
+  torus_z: -0.6
+  torus_rx: -25.0
+  torus_ry: 0.0
+  torus_rz: 15.0
+  arc_x: -1.0
+  arc_y: -0.9
+  arc_z: 0.6
+  arc_rx: 10.0
+  arc_ry: -20.0
+  arc_rz: 0.0
+  can_x: 0.0
+  can_y: 1.2
+  can_z: -1.0
+  can_rx: 30.0
+  can_ry: 0.0
+  can_rz: 0.0
+shapes:
+  rod_disk:
+    type: circle
+    radius: 0.08
+    center: [0, 0]
+    plane: xy
+  rod_shape:
+    type: extrude
+    shape: rod_disk
+    axis: z
+    min: -1.2
+    max: 1.2
+  cone_profile:
+    type: rectangle
+    size: [0.15, 0.4]
+    center: [0.35, 0.0]
+    plane: xz
+  cone_tilted:
+    type: rotate
+    shape: cone_profile
+    axis: y
+    angle: 20.0
+  cone_shape:
+    type: revolve
+    shape: cone_tilted
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  tube_profile:
+    type: rectangle
+    size: [0.1, 0.3]
+    center: [0.3, 0.0]
+    plane: xz
+  tube_shape:
+    type: revolve
+    shape: tube_profile
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  torus_ring:
+    type: circle
+    radius: 0.1
+    center: [0.45, 0.0]
+    plane: xz
+  torus_shape:
+    type: revolve
+    shape: torus_ring
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  arc_profile:
+    type: rectangle
+    size: [0.1, 0.3]
+    center: [0.55, 0.0]
+    plane: xz
+  arc_shape:
+    type: revolve
+    shape: arc_profile
+    axis: z
+    start_angle: 0.0
+    end_angle: 120.0
+  can_disk:
+    type: circle
+    radius: 0.15
+    center: [0, 0]
+    plane: xy
+  can_body:
+    type: extrude
+    shape: can_disk
+    axis: z
+    min: -0.2
+    max: 0.2
+  can_flipped:
+    type: mirror
+    shape: can_body
+    plane: xy
+    offset: 0.0
+  can_shape:
+    type: scale
+    shape: can_flipped
+    factor: 1.5
+  turned_rod:
+    type: rotate
+    shape: rod_shape
+    rotation_vector: [$rod_rx, $rod_ry, $rod_rz]
+  rod:
+    type: translate
+    shape: turned_rod
+    offset: [$rod_x, $rod_y, $rod_z]
+  turned_cone:
+    type: rotate
+    shape: cone_shape
+    rotation_vector: [$cone_rx, $cone_ry, $cone_rz]
+  cone:
+    type: translate
+    shape: turned_cone
+    offset: [$cone_x, $cone_y, $cone_z]
+  turned_tube:
+    type: rotate
+    shape: tube_shape
+    rotation_vector: [$tube_rx, $tube_ry, $tube_rz]
+  tube:
+    type: translate
+    shape: turned_tube
+    offset: [$tube_x, $tube_y, $tube_z]
+  turned_torus:
+    type: rotate
+    shape: torus_shape
+    rotation_vector: [$torus_rx, $torus_ry, $torus_rz]
+  torus:
+    type: translate
+    shape: turned_torus
+    offset: [$torus_x, $torus_y, $torus_z]
+  turned_arc:
+    type: rotate
+    shape: arc_shape
+    rotation_vector: [$arc_rx, $arc_ry, $arc_rz]
+  arc:
+    type: translate
+    shape: turned_arc
+    offset: [$arc_x, $arc_y, $arc_z]
+  turned_can:
+    type: rotate
+    shape: can_shape
+    rotation_vector: [$can_rx, $can_ry, $can_rz]
+  can:
+    type: translate
+    shape: turned_can
+    offset: [$can_x, $can_y, $can_z]
+output: [rod, cone, tube, torus, arc, can]
+constraints:
+  cone_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: cone_tilted/cone_profile/right}
+  tube_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: swept/tube_profile/right}
+  torus_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: swept/torus_ring}
+  arc_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: swept/arc_profile/right}
+  can_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: can_body/can_disk}
+#  cone_inner_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: cone_tilted/cone_profile/left}
+#  tube_inner_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: swept/tube_profile/left}
+#  arc_inner_on_rod: {type: coaxial, face_a: rod_shape/rod_disk, face_b: swept/arc_profile/left}

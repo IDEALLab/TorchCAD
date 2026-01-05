@@ -1,0 +1,5 @@
+# All crawlers, including AI crawlers, are welcome.
+User-agent: *
+Allow: /
+
+Sitemap: https://torchcad.ideal.ethz.ch/sitemap.xml

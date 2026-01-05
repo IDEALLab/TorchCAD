@@ -1,0 +1,68 @@
+name: chamfer_block
+# A block with a 45 deg chamfer (intersection with a turned box) and a small box (the cube). The chamfer face is
+# chamfer_box/top. The constraint at the end of the file: the cube's bottom rests flat on the chamfer. The commented
+# entry is an alternative: the cube sits on the block's flat top. A solver (outside TorchCAD) moves the cube.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  block_x: 0.0
+  block_y: 0.0
+  block_z: -0.3
+  block_rx: 0.0
+  block_ry: 0.0
+  block_rz: 0.0
+  cube_x: 0.6
+  cube_y: 0.3
+  cube_z: 0.6
+  cube_rx: 0.0
+  cube_ry: 0.0
+  cube_rz: 20.0
+shapes:
+  block_box:
+    type: box
+    size: [1.4, 1.0, 0.8]
+    center: [0, 0, 0]
+  chamfer_box:
+    type: box
+    size: [1.6, 2.0, 1.6]
+    center: [0, 0, 0]
+  chamfer_turned:
+    type: rotate
+    shape: chamfer_box
+    rotation_vector: [0, 45, 0]
+  chamfer_moved:
+    type: translate
+    shape: chamfer_turned
+    offset: [-0.25, 0, -0.25]
+  block_shape:
+    type: intersection
+    shapes: [block_box, chamfer_moved]
+  cube_box:
+    type: box
+    size: [0.3, 0.3, 0.3]
+    center: [0, 0, 0]
+  turned_block:
+    type: rotate
+    shape: block_shape
+    rotation_vector: [$block_rx, $block_ry, $block_rz]
+  block:
+    type: translate
+    shape: turned_block
+    offset: [$block_x, $block_y, $block_z]
+  turned_cube:
+    type: rotate
+    shape: cube_box
+    rotation_vector: [$cube_rx, $cube_ry, $cube_rz]
+  cube:
+    type: translate
+    shape: turned_cube
+    offset: [$cube_x, $cube_y, $cube_z]
+output: [block, cube]
+constraints:
+  cube_on_chamfer: {type: touch, face_a: chamfer_box/top, face_b: cube_box/bottom}
+#  cube_on_top: {type: touch, face_a: block_box/top, face_b: cube_box/bottom}

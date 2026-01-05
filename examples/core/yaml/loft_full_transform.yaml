@@ -1,0 +1,30 @@
+name: loft_full_transform
+bounds:
+  x: [-3.0, 5.0]
+  y: [-3.0, 3.0]
+  z: [-0.5, 6.5]
+  resolution: 512
+  batch_size: 1
+params:
+  tip_scale_x: 0.4
+  tip_scale_y: 0.6
+  tip_twist: 45
+  tip_offset_x: 2.0
+  tip_offset_y: 0.0
+shapes:
+  profile:
+    type: rectangle
+    size: [3.0, 1.5]
+    center: [0, 0]
+    plane: xy
+  swept:
+    type: loft
+    shape_start: profile
+    shape_end: profile
+    axis: z
+    min: 0
+    max: 6
+    pos_end: [$tip_offset_x, $tip_offset_y]
+    scale_end: [$tip_scale_x, $tip_scale_y]
+    rotation_end: $tip_twist
+output: swept

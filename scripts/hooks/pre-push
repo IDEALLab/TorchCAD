@@ -1,0 +1,10 @@
+#!/bin/bash
+# git pre-push hook: refuse to push commits that did not pass scripts/gpu_check.sh.
+# Install: ln -sf ../../scripts/hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+zero=0000000000000000000000000000000000000000
+shas=()
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  [ "$local_sha" = "$zero" ] || shas+=("$local_sha")  # deleting a remote ref needs no check
+done
+[ ${#shas[@]} -eq 0 ] && exit 0
+exec "$(git rev-parse --show-toplevel)/scripts/hooks/check_gpu_stamp.sh" "${shas[@]}"

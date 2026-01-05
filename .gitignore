@@ -1,0 +1,24 @@
+.venv
+__pycache__/
+/torchcad.egg-info/
+
+# Local agent files
+.claude/
+CLAUDE*.md
+
+# Aero demo outputs
+examples/aero/*.png
+
+# Fonts of the landing page that may not be redistributed (docs/fetch_fonts.py)
+docs/templates/landing/fonts/Switzer*
+
+# Profiles and test outputs
+*.prof
+tests/**/plots/
+
+# Tool caches and build output
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+/dist/
+/build/

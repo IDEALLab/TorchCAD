@@ -1,0 +1,84 @@
+name: gripper_2fg7
+# OnRobot 2FG7 parallel gripper from plain boxes. Units: m.
+# Sizes from Grasp_Planner .../grippers/OnRobot_2FG7_camera_mount (profile.json, gripper.urdf, mesh bboxes).
+#
+# Frame (local, before the pose):
+#   origin = TCP, midway between the fingertip pads, 0.146 m in front of the tool flange
+#   +z     = approach axis. Fingers point to +z, the body sits at -z, flange face at z = -0.152
+#   x      = closing axis. Left finger at -x, right finger at +x
+# Pose: rotate about x, then y, then z (degrees, about the TCP), then translate by (px, py, pz).
+# Not modeled: the RealSense D435 camera and its mount tail (extend to y = +0.070).
+
+bounds:
+  x: [-0.08, 0.08]
+  y: [-0.06, 0.06]
+  z: [-0.17, 0.04]
+  resolution: 256
+  batch_size: 1
+
+params:
+  opening: 0.035   # gap between the finger inner faces, 0 .. 0.035
+  px: 0.0          # TCP position
+  py: 0.0
+  pz: 0.0
+  rx: 0.0          # rotation in degrees
+  ry: 0.0
+  rz: 0.0
+
+shapes:
+  # ---------------- body (fixed) ----------------
+  # Tool adapter + connector block, incl. the camera mount plate thickness. Off-center in x like the real part.
+  flange:
+    type: box
+    min: [-0.060, -0.039, -0.152]
+    max: [0.049, 0.036, -0.121]
+  # Main housing, 90 x 60 mm. Starts at the adapter, so it also fills the narrow neck (conservative).
+  housing:
+    type: box
+    min: [-0.045, -0.030, -0.121]
+    max: [0.045, 0.030, -0.027]
+  body_local:
+    type: union
+    shapes: [flange, housing]
+
+  # ---------------- fingers (move with opening/2 each) ----------------
+  # Finger = carriage foot on top of the housing + 7 mm thick upright with the contact pad on its inner face.
+  left_upright:
+    type: box
+    min: ["-$opening / 2 - 0.007", -0.017, -0.027]
+    max: ["-$opening / 2", 0.017, 0.0187]
+  left_foot:
+    type: box
+    min: ["-$opening / 2 - 0.019", -0.0134, -0.027]
+    max: ["-$opening / 2 - 0.007", 0.0134, -0.020]
+  right_upright:
+    type: box
+    min: ["$opening / 2", -0.017, -0.027]
+    max: ["$opening / 2 + 0.007", 0.017, 0.0187]
+  right_foot:
+    type: box
+    min: ["$opening / 2 + 0.007", -0.0134, -0.027]
+    max: ["$opening / 2 + 0.019", 0.0134, -0.020]
+  fingers_local:
+    type: union
+    shapes: [left_upright, left_foot, right_upright, right_foot]
+
+  # ---------------- pose ----------------
+  body_rx: {type: rotate, shape: body_local, axis: x, angle: $rx}
+  body_ry: {type: rotate, shape: body_rx, axis: y, angle: $ry}
+  body_rz: {type: rotate, shape: body_ry, axis: z, angle: $rz}
+  body:    {type: translate, shape: body_rz, offset: [$px, $py, $pz], color: dimgray}
+
+  fingers_rx: {type: rotate, shape: fingers_local, axis: x, angle: $rx}
+  fingers_ry: {type: rotate, shape: fingers_rx, axis: y, angle: $ry}
+  fingers_rz: {type: rotate, shape: fingers_ry, axis: z, angle: $rz}
+  fingers:    {type: translate, shape: fingers_rz, offset: [$px, $py, $pz], color: orange}
+
+  gripper:
+    type: union
+    shapes: [body, fingers]
+
+output:
+  gripper: gripper
+  body: body
+  fingers: fingers

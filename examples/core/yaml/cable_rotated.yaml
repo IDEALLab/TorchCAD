@@ -1,0 +1,87 @@
+name: cable_rotated
+# Rotation demo: does a port's FRAME turn with its component? YES.
+#
+# `rotate` is a transform op with DATUM_POLICY="propagate": it applies R(+theta)
+# to BOTH a port's origin and its direction (see operations/rotate.py). So a port
+# orbits with the body AND its direction spins with it -- the whole frame turns.
+# Because the cable clamps its end tangent to the port direction, the cable
+# leaves/enters along the ROTATED direction and stays attached automatically.
+#
+# Same recommended pattern as cable_routed.yaml: build each component AT THE
+# ORIGIN with its local port, then place it with transform ops. The ONLY new
+# thing here is that the esc gets a `rotate` BEFORE its `translate`.
+#
+# IMPORTANT -- rotate is about the WORLD ORIGIN, not the component's center.
+# That is why we rotate FIRST (while the component is still centered on the
+# origin, so it spins in place) and translate SECOND. Translating first then
+# rotating would swing the whole component around the world origin instead.
+#
+# Walk-through of the esc's port (power_in), local origin (-1,0,0), dir (1,0,0):
+#   rotate z +90deg : R(+90) maps (x,y,z) -> (-y, x, z)
+#                     origin (-1,0,0) -> ( 0,-1, 0)
+#                     dir    ( 1,0,0) -> ( 0, 1, 0)
+#   translate +10x  : origin -> (10,-1,0)   dir unchanged (0,1,0)
+# So the connector that originally faced +x now sits on the esc's -y face and
+# the cable must arrive travelling +y (up into that face). The via knot below
+# the port lets the spline swing down and rise +y into the connector.
+#
+# Expected (batch element 0):
+#   resolved esc.power_in origin    = (10, -1, 0)
+#   resolved esc.power_in direction = ( 0,  1, 0)   <- turned from +x by the rotate
+#   cable centerline[-1]            = (10, -1, 0)
+bounds:
+  x: [-2.0, 12.0]
+  y: [-4.0, 4.0]
+  z: [-3.0, 3.0]
+  resolution: 128
+  batch_size: 1
+shapes:
+  motor_body:
+    type: box
+    size: [2.0, 2.0, 2.0]
+    center: [0.0, 0.0, 0.0]
+  motor_built:
+    type: add_port
+    shape: motor_body
+    name: power_out
+    origin: [1.0, 0.0, 0.0]
+    direction: [1.0, 0.0, 0.0]
+  motor:
+    type: translate
+    shape: motor_built
+    offset: [0.0, 0.0, 0.0]
+  esc_body:
+    type: box
+    size: [2.0, 2.0, 2.0]
+    center: [0.0, 0.0, 0.0]
+  esc_built:
+    type: add_port
+    shape: esc_body
+    name: power_in
+    origin: [-1.0, 0.0, 0.0]
+    direction: [1.0, 0.0, 0.0]
+  esc_rotated:
+    # Spin in place around the world origin (esc is still centered there).
+    type: rotate
+    shape: esc_built
+    axis: z
+    angle: 45.0
+  esc:
+    # Now carry the turned component (and its turned port) into place.
+    type: translate
+    shape: esc_rotated
+    offset: [8.0, 0.0, 1.0]
+  assembly:
+    type: union
+    shapes: [motor, esc]
+  wire_1:
+    type: cable
+    start: assembly.motor.power_out
+    end: assembly.esc.power_in
+    # Via below the port so the spline swings down and rises +y into the -y face.
+    via: [[5.0, -3.0, 2.0]]
+    radius: 0.5
+    color: pink
+# Multi-body output so wire_1's `color: pink` is actually honored (a single
+# union body would collapse to one color).
+output: [assembly, wire_1]

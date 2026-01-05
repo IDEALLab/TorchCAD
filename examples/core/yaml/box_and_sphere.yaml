@@ -1,0 +1,23 @@
+name: simple_assembly
+bounds:
+  x: [-1.5, 1.5]
+  y: [-1.0, 1.0]
+  z: [-1.0, 1.0]
+  resolution: 512
+  batch_size: 1
+params:
+  box_width: 2.0
+  box_height: 1.0
+  box_depth: 0.5
+  sphere_radius: 0.3
+  sphere_offset: 0.1
+shapes:
+  box:
+    type: box
+    size: [$box_width, $box_height, $box_depth]
+    center: [0, 0, 0]
+  sphere:
+    type: sphere
+    radius: $sphere_radius
+    center: [$sphere_offset, 0, 0]
+output: [box, sphere]

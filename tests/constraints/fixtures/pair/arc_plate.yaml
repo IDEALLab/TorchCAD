@@ -1,0 +1,60 @@
+name: arc_plate
+# A partial revolve (120 deg of a tube about y) above a plate, spinning about its own axis: the sector's cut edges sweep through the bottom. Faces: plate top (flat), arc outer wall.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  plate_x: 0.0
+  plate_y: 0.0
+  plate_z: 0.0
+  plate_rx: 0.0
+  plate_ry: 0.0
+  plate_rz: 0.0
+  arc_x: 0.0
+  arc_y: 0.0
+  arc_z: 0.45
+  arc_rx: 6.0
+  arc_ry: 0.0
+  arc_rz: 0.0
+  arc_spin: 0.0
+shapes:
+  plate_shape:
+    type: box
+    size: [2.4, 2.0, 0.4]
+    center: [0, 0, -0.2]
+  arc_profile:
+    type: rectangle
+    size: [0.12, 0.4]
+    center: [0.3, 0.0]
+    plane: xy
+  arc_shape:
+    type: revolve
+    shape: arc_profile
+    axis: y
+    start_angle: 0.0
+    end_angle: 120.0
+  spun_arc:
+    type: rotate
+    shape: arc_shape
+    rotation_vector: [0.0, $arc_spin, 0.0]
+  turned_plate:
+    type: rotate
+    shape: plate_shape
+    rotation_vector: [$plate_rx, $plate_ry, $plate_rz]
+  plate:
+    type: translate
+    shape: turned_plate
+    offset: [$plate_x, $plate_y, $plate_z]
+  turned_arc:
+    type: rotate
+    shape: spun_arc
+    rotation_vector: [$arc_rx, $arc_ry, $arc_rz]
+  arc:
+    type: translate
+    shape: turned_arc
+    offset: [$arc_x, $arc_y, $arc_z]
+output: [plate, arc]

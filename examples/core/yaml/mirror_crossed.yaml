@@ -1,0 +1,28 @@
+name: mirror_crossed_beam
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-1.0, 1.0]
+  resolution: 512
+  batch_size: 1
+params:
+  rotation_angle: 30
+shapes:
+  beam:
+    type: box
+    size: [3, 0.3, 0.3]
+    center: [0, 0, 0]
+  rotated_beam:
+    type: rotate
+    shape: beam
+    axis: z
+    angle: $rotation_angle
+  reflected_beam:
+    type: mirror
+    shape: rotated_beam
+    plane: yz
+    offset: 0
+  crossed:
+    type: union
+    shapes: [rotated_beam, reflected_beam]
+output: crossed

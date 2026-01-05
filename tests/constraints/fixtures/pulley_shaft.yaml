@@ -1,0 +1,103 @@
+name: pulley_shaft
+# A revolved pulley (fixed) and a shaft (moves). The pulley profile is 2D CSG in the xz plane: a web and a hub
+# (union, their bore edges coincide), minus a round groove, revolved about z. Its faces: the bore (web/left and
+# hub/left, axial), the rim (web/right, axial), the groove (a torus, axial), the annuli (top, bottom, flat).
+# The constraints at the end of the file: the rod turns coaxial with the bore (.../web/left), and the collar's start
+# rests on the hub top (.../hub/top). The commented entry is an alternative to shaft_in_bore that uses the hub's part
+# of the bore (.../hub/left). A solver (outside TorchCAD) moves the shaft.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  pulley_x: 0.0
+  pulley_y: 0.0
+  pulley_z: 0.0
+  pulley_rx: 0.0
+  pulley_ry: 0.0
+  pulley_rz: 0.0
+  shaft_x: 0.6
+  shaft_y: 0.5
+  shaft_z: 0.4
+  shaft_rx: 30.0
+  shaft_ry: 20.0
+  shaft_rz: 0.0
+shapes:
+  # ---- pulley: profile in xz (x = radius, z = height), revolved about z ----
+  web:
+    type: rectangle
+    size: [0.5, 0.3]
+    center: [0.35, 0.0]
+    plane: xz
+  hub:
+    type: rectangle
+    size: [0.1, 0.1]
+    center: [0.15, 0.2]
+    plane: xz
+  outline:
+    type: union
+    shapes: [web, hub]
+  groove:
+    type: circle
+    radius: 0.08
+    center: [0.6, 0.0]
+    plane: xz
+  profile:
+    type: difference
+    shapes: [outline, groove]
+  wheel:
+    type: revolve
+    shape: profile
+    axis: z
+    start_angle: 0.0
+    end_angle: 360.0
+  # ---- shaft: rod + collar ----
+  rod_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xy
+  rod:
+    type: extrude
+    shape: rod_disk
+    axis: z
+    min: -0.8
+    max: 0.8
+  collar_disk:
+    type: circle
+    radius: 0.2
+    center: [0, 0]
+    plane: xy
+  collar:
+    type: extrude
+    shape: collar_disk
+    axis: z
+    min: 0.25
+    max: 0.35
+  shaft_shape:
+    type: union
+    shapes: [rod, collar]
+  turned_pulley:
+    type: rotate
+    shape: wheel
+    rotation_vector: [$pulley_rx, $pulley_ry, $pulley_rz]
+  pulley:
+    type: translate
+    shape: turned_pulley
+    offset: [$pulley_x, $pulley_y, $pulley_z]
+  turned_shaft:
+    type: rotate
+    shape: shaft_shape
+    rotation_vector: [$shaft_rx, $shaft_ry, $shaft_rz]
+  shaft:
+    type: translate
+    shape: turned_shaft
+    offset: [$shaft_x, $shaft_y, $shaft_z]
+output: [pulley, shaft]
+constraints:
+  shaft_in_bore: {type: coaxial, face_a: profile/outline/web/left, face_b: rod/rod_disk}
+  collar_on_hub: {type: touch, face_a: profile/outline/hub/top, face_b: collar/start}
+#  shaft_in_hub_bore: {type: coaxial, face_a: profile/outline/hub/left, face_b: rod/rod_disk}

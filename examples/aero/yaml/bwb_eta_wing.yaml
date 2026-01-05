@@ -1,0 +1,82 @@
+name: bwb_eta_wing
+# Blended-wing-body from a SINGLE cst_wing whose airfoil is a function of the
+# span fraction eta = |y| / span (symmetric body). Two reusable CST sections
+# describe the fuselage-like body and conventional outboard airfoil; one
+# airfoil_blend expression morphs all 18 coefficients. The morph is a quadratic
+# ease-in: sigma = r^2, where r is the clamped-linear ramp
+# clamp((eta - eta_body) / (eta_blend_end - eta_body), 0, 1). Squaring the
+# ramp holds the body section closer to
+# unchanged for longer (sigma grows slowly just past eta_body, then
+# accelerates into the outboard section), so the fuselage persists further
+# into the blend region than a plain linear ramp would. Still C0 at the two
+# blend stations (continuous, not smooth -- sigma'(eta_body) = 0 but
+# sigma'(eta_blend_end) is a nonzero slope discontinuity against the outboard
+# plateau's zero slope).
+# Axes: x = chord (LE forward at +x), y = span, z = thickness. symmetric=true
+# folds eta about y=0 so the same schedule serves both halves with no end-face
+# at the centerline.
+#
+# Sections:
+#   * Body (eta <= eta_body): fuselage section fitted in the LEVEL frame (deck
+#     and belly horizontal), belly_weight=4, chord ~1.005 L, from the fuselage
+#     fitter in the Tooling repo (cst_airfoil_viz/fuselage_param.py). Because the
+#     fit rotates the level-frame section onto its chord, the deck is level only
+#     at an incidence of 5.77 deg; the twist schedule below restores that.
+#   * Outboard (eta >= eta_blend_end): NACA-0012-like symmetric section,
+#     te_thickness 0.0021, from cst_airfoil_2d.yaml.
+#
+# Twist: positive twist is nose-up (leading edge up; see _affine_components in
+# wing.py). The fuselage chord sits nose-up by 5.77 deg relative to its level
+# deck, so a root twist of -5.77 deg (nose-down) levels the deck over the body;
+# the twist washes out to 0 by the end of the blend region so the outboard runs
+# at zero incidence. Uses the same quadratic-ease-in sigma as the section
+# params, so the deck stays level well past eta_body before washing out.
+params:
+  eta_body: 0.25        # body plateau: uniform fuselage section for eta <= this
+  eta_blend_end: 0.55   # blend completes: uniform outboard section beyond this
+  twist_root: -5.77     # deg, nose-down, levels the fuselage deck (see header)
+bounds:
+  x: [-2.3, 0.6]
+  y: [-4.4, 4.4]
+  z: [-0.8, 0.8]
+  resolution: 220
+  batch_size: 1
+shapes:
+  body_section:
+    type: cst_airfoil_2d
+    upper_weights: [0.2401, 0.2808, 0.1585, 0.1226, 0.1479, 0.1144, 0.1040, 0.1040]
+    lower_weights: [-0.1000, -0.2878, -0.0911, -0.0900, -0.5383, -0.3256, -0.1147, -0.3009]
+    leading_edge_weight: 0.0
+    te_thickness: 0.0
+    center: [0.0, 0.0]
+    plane: xz
+  outboard_section:
+    type: cst_airfoil_2d
+    upper_weights: [0.17, 0.16, 0.17, 0.16, 0.17, 0.16, 0.17, 0.16]
+    lower_weights: [-0.17, -0.16, -0.17, -0.16, -0.17, -0.16, -0.17, -0.16]
+    leading_edge_weight: 0.0
+    te_thickness: 0.0021
+    center: [0.0, 0.0]
+    plane: xz
+  wing:
+    type: cst_wing
+    root_airfoil: body_section
+    tip_airfoil: outboard_section
+    airfoil_blend: "clamp((eta - $eta_body) / ($eta_blend_end - $eta_body), 0.0, 1.0)^2"
+    span: 4.0
+    symmetric: true
+    # Planform: body chord held wide, tapering outboard; c/4 swept aft with a
+    # gentle upward (dihedral) curl. Clamped-linear ramp, not smoothstep.
+    chord: "1.0 - 0.65 * clamp((eta - $eta_body) / (1.0 - $eta_body), 0.0, 1.0)"
+    centerline_x: "-1.4 * eta"
+    # Dihedral: raises the wing (body fixed, outboard lifted) so the
+    # rear-view trailing edge is horizontal. Fitted empirically: with
+    # centerline_z=0 the twist-driven TE rises from TE_z=0 (root, twist=0)
+    # to TE_z=0.06546 (fully-untwisted-washout, i.e. sigma=1) as eta -> 1;
+    # centerline_z(eta) = TE_target * sigma cancels that rise (same
+    # quadratic-ease-in sigma = r*r driving the twist washout above; max
+    # residual vs the measured TE curve ~0.008 semispan units, better than
+    # a degree-3/4 polynomial fit and does not risk extrapolation blow-up).
+    centerline_z: "0.06545556336641312 * clamp((eta - $eta_body) / ($eta_blend_end - $eta_body), 0.0, 1.0)^2"
+    twist: "$twist_root * (1 - clamp((eta - $eta_body) / ($eta_blend_end - $eta_body), 0.0, 1.0)^2)"
+output: wing

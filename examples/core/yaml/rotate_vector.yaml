@@ -1,0 +1,20 @@
+name: rotated_box_vector
+# rotation_vector: direction = rotation axis, length = angle in degrees.
+# Any 3D rotation with 3 numbers, e.g. as a pose to optimize.
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  turn: [20, -30, 45]
+shapes:
+  base_box:
+    type: box
+    size: [2, 1, 1]
+  rotated:
+    type: rotate
+    shape: base_box
+    rotation_vector: $turn
+output: rotated

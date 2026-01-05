@@ -1,0 +1,34 @@
+name: multi_body_colors
+# Demonstrates two new output features:
+#   1. Per-shape `color:` render hint — picked up automatically by
+#      prog.visualize() / prog.save_mesh_image() (runtime colors= still wins).
+#   2. Optional `render:` subset — `keepout` stays reachable via the Python API
+#      (SDF queries / measure / optimization) but is skipped by mesh()/visualize().
+bounds:
+  x: [-3.0, 3.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+
+shapes:
+  sphere_body:
+    type: sphere
+    radius: 0.8
+    center: [-1.5, 0, 0]
+    color: lightblue
+
+  box_body:
+    type: box
+    size: [1.2, 1.2, 1.2]
+    center: [0.0, 0, 0]
+    color: white
+
+  # A clearance volume used only for measurement/optimization — never rendered.
+  keepout:
+    type: sphere
+    radius: 1.0
+    center: [1.5, 0, 0]
+
+output: [sphere_body, box_body, keepout]
+render: [sphere_body, box_body]

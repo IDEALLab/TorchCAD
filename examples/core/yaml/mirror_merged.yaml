@@ -1,0 +1,25 @@
+name: symmetric_merged
+bounds:
+  x: [-1.5, 1.5]
+  y: [-1.0, 1.0]
+  z: [-1.0, 1.0]
+  resolution: 512
+  batch_size: 1
+shapes:
+  unit_sphere:
+    type: sphere
+    radius: 0.5
+    center: [0, 0, 0]
+  half_sphere:
+    type: translate
+    shape: unit_sphere
+    offset: [1, 0, 0]
+  reflected:
+    type: mirror
+    shape: half_sphere
+    plane: yz
+    offset: 0
+  merged:
+    type: union
+    shapes: [half_sphere, reflected]
+output: merged

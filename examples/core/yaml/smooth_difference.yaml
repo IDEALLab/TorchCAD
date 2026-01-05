@@ -1,0 +1,25 @@
+name: smooth_difference_example
+bounds:
+  x: [-1.0, 3.0]
+  y: [-2.0, 2.0]
+  z: [-2.0, 2.0]
+  resolution: 512
+  batch_size: 1
+params:
+  box_size: 2.0
+  hole_radius: 0.5
+  k: 10.0
+shapes:
+  cube:
+    type: box
+    size: [$box_size, $box_size, $box_size]
+    center: [1, 0, 0]
+  hole:
+    type: sphere
+    radius: $hole_radius
+    center: [0, 0, 0]
+  hollow_rounded:
+    type: smooth_difference
+    shapes: [cube, hole]
+    k: $k
+output: hollow_rounded

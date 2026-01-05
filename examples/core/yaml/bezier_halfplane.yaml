@@ -1,0 +1,26 @@
+name: bezier_halfplane_demo
+
+bounds:
+  x: [-3.0, 3.0]
+  y: [-3.0, 3.0]
+  z: [-3.0, 3.0]
+  resolution: 64
+  batch_size: 1
+
+workplanes:
+  side_wp:
+    base: xz
+
+
+curves:
+  side_profile:
+    control_points: [[-2, 0], [-1, 1.5], [1, 1.5], [2, 0]]
+    workplane: side_wp
+    color: blue
+
+shapes:
+  hp:
+    type: bezier_halfplane
+    curve: side_profile
+
+output: hp

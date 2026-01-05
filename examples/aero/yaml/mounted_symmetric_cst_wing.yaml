@@ -1,0 +1,66 @@
+name: mounted_symmetric_cst_wing
+# The symmetric_cst_wing, but mounted on a named workplane instead of the global
+# xz plane through the origin. `symmetric: true` mirrors the wing about its root
+# plane; `workplane:` + `offset:` move and orient that plane:
+#
+#   * workplane (optional): references an entry in the `workplanes:` section. Its
+#     (u, normal, v) axes become the wing's (chord, span, thickness) axes, so the
+#     whole wing -- and its mirror image -- is built in that frame. Here `mount`
+#     is the xz plane tilted 20 deg about x, giving the span axis a dihedral-like
+#     tilt out of the y axis.
+#   * offset (optional): shifts the root along the plane normal (measured from the
+#     workplane, or from y = 0 if no workplane is given). The root section sits
+#     exactly here, so mirroring about it never self-intersects.
+#
+# Note on direction: a base xz workplane has normal u x v = x x z = -y, so a
+# positive offset mounts the body toward -y. For a symmetric wing this is
+# mirror-identical to +y; the bounds below follow the resulting -y/-z placement.
+#
+# The VLM / lifting-line solvers follow the pose: camber_grid lifts the full
+# mirrored span into this frame, so CADProgram.visualize(vlm=...) overlays land
+# on the posed mesh. An offset is a pure translation (incidence unchanged); the
+# tilt reads as real incidence relative to the wind axes.
+bounds:
+  x: [-1.5, 0.5]
+  y: [-2.4, 2.4]
+  z: [-1.1, 0.4]
+  resolution: 256
+  batch_size: 1
+workplanes:
+  mount:
+    base: xz
+    offset: 0.0
+    rotate: 20.0
+    rotate_axis: x
+shapes:
+  root_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.16, 0.23, 0.23, 0.21, 0.19, 0.16, 0.13, 0.11]
+    lower_weights: [-0.16, -0.23, -0.23, -0.21, -0.19, -0.16, -0.13, -0.11]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  tip_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.11, 0.15, 0.15, 0.13, 0.12, 0.10, 0.09, 0.08]
+    lower_weights: [-0.11, -0.15, -0.15, -0.13, -0.12, -0.10, -0.09, -0.08]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  wing:
+    type: trapezoidal_cst_wing
+    root_airfoil: root_airfoil
+    tip_airfoil: tip_airfoil
+    root_chord: 1.0
+    tip_chord: 0.45
+    span: 2.0
+    sweep_c4_deg: 25.0
+    dihedral_deg: 0.0
+    twist_root_deg: 0.0
+    twist_tip_deg: -4.0
+    symmetric: true
+    workplane: mount
+    offset: 2.0
+output: wing

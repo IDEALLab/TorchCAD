@@ -1,0 +1,70 @@
+name: trapezoidal_cst_wing
+# A straight-tapered wing lofted between two CST airfoils. The wing blends the
+# root and tip airfoils' 18 CST parameters along the span and places each
+# section on the quarter-chord reference line. Axes: x = chord (LE forward at
+# +x), y = span (root y=0, tip y=span), z = thickness/dihedral. Sweep, dihedral
+# and twist are in degrees; sweep is the quarter-chord sweep, twist is about c/4.
+bounds:
+  x: [-3.2, 0.8]
+  y: [-0.5, 9.5]
+  z: [-0.7, 0.7]
+  resolution: 128
+  batch_size: 1
+shapes:
+  root_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.18, 0.3, 0.18, 0.18, 0.18, 0.18, 0.18, 0.18]
+    lower_weights: [-0.18, -0.18, -0.3, -0.18, -0.18, -0.18, -0.18, -0.18]
+    leading_edge_weight: 0.0
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  mid_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.10, 0.2, 0.2, 0.10, 0.10, 0.10, 0.10, 0.10]
+    lower_weights: [-0.12, -0.18, -0.12, -0.18, -0.12, -0.18, -0.12, -0.18]
+    leading_edge_weight: 0.1
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  tip_airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.10, 0.2, 0.2, 0.18, 0.18, 0.18, 0.10, 0.10]
+    lower_weights: [-0.12, -0.3, -0.3, -0.18, -0.12, -0.18, -0.12, -0.18]
+    leading_edge_weight: 0.1
+    te_thickness: 0.01
+    center: [0.0, 0.0]
+    plane: xz
+  wing_inner:
+    type: trapezoidal_cst_wing
+    root_airfoil: root_airfoil
+    tip_airfoil: mid_airfoil
+    root_chord: 2.0
+    tip_chord: 1.0
+    span: 3.0
+    sweep_c4_deg: 5.0
+    dihedral_deg: 0.0
+    twist_root_deg: 0.0
+    twist_tip_deg: -5.0
+  wing_outer:
+    type: trapezoidal_cst_wing
+    root_airfoil: mid_airfoil
+    tip_airfoil: tip_airfoil
+    root_chord: 1.0
+    tip_chord: 0.6
+    span: 6.0
+    sweep_c4_deg: 20.0
+    dihedral_deg: 0.0
+    twist_root_deg: -5.0
+    twist_tip_deg: -20.0
+  # Place the outer section at the inner tip: shift in y by the inner span (3.0)
+  # and in x by the inner tip c/4 sweep offset (-span*tan(5 deg)) so the
+  # quarter-chord line stays continuous across the junction.
+  wing_outer_placed:
+    type: translate
+    shape: wing_outer
+    offset: [-0.262466, 3.0, 0.0]
+  wing:
+    type: union
+    shapes: [wing_inner, wing_outer_placed]
+output: wing

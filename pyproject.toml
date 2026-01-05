@@ -1,0 +1,100 @@
+[build-system]
+requires = ["uv_build>=0.11.21,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "torchcad"
+version = "0.1.0"
+description = "Differentiable SDF CAD library"
+license = "LGPL-3.0-or-later"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.0",
+    "numpy",
+    "pyyaml",
+    "scikit-image",
+    "typer>=0.12",
+    "rich>=13",
+    "safetensors",
+    "psutil",
+]
+
+[project.scripts]
+torchcad = "torchcad.cli:app"
+
+[project.optional-dependencies]
+meshing = [
+    "scikit-image",
+    "pyvista",
+]
+graph = [
+    "torch-geometric>=2.7",
+    "pydot",
+]
+gui = [
+    "pyvista",
+    "pyvistaqt",
+    "PySide6",
+    "watchdog",
+]
+aero = [
+    "neuralfoil",
+]
+import = [
+    "gmsh",
+    "point-cloud-utils",
+    "trimesh",
+    "rtree",
+]
+dev = [
+    "pytest",
+    "tqdm",
+    "snakeviz",
+    "types-PyYAML",
+    "zensical",
+    "mkdocstrings-python",
+]
+all = [
+    "torchcad[meshing,graph,gui,aero,import,dev]",
+]
+
+[tool.uv.build-backend]
+module-name = "torchcad"
+module-root = ""
+
+
+[tool.ruff]
+exclude = [".claude"]
+
+[tool.ruff.lint]
+# E402 is a default in ruff < 0.17 only: select it so the local hook and CI agree on the noqa: E402 comments
+extend-select = ["E402"]
+ignore = [
+  "BLE001",  # blind-except
+  "E741",    # ambiguous-variable-name
+  "RUF022",  # unsorted-dunder-all
+  "S110",    # try-except-pass
+  "S112",    # try-except-continue
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Argument"]
+
+[tool.pytest.ini_options]
+# list every test (setup, call, teardown) that takes 1 s or more
+addopts = "--durations=0 --durations-min=1.0"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "cuda: needs a CUDA GPU (skipped without one; select with '-m cuda')",
+]
+
+[tool.mypy]
+warn_redundant_casts = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+files = ["examples", "scripts", "tests", "torchcad"]
+
+[[tool.mypy.overrides]]
+module = "torchcad.gui.*"
+ignore_errors = true

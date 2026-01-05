@@ -1,0 +1,41 @@
+# Two cubes face to face at exact touch (b's left face on a's right face), with clearance 0.05 asked.
+# Try: at touch the row is x (the bodies are inside each other's clearance band). Solve moves b out to a gap of 0.05
+# along x, its bottom stays level with a's (align) and its left face parallel to a's right face; the row turns ok.
+# Change clearance to 0: the row reads exactly 0 (ok) at touch.
+# Pose of b = b_x, b_y, b_z and b_rx, b_ry, b_rz (rotation vector, degrees).
+name: boxes_clearance
+bounds:
+  x: [-1, 1]
+  y: [-1, 1]
+  z: [-1, 1]
+  resolution: 64
+  batch_size: 1
+params:
+  b_x: 0.5
+  b_y: 0.125
+  b_z: 0.0
+  b_rx: 0.0
+  b_ry: 0.0
+  b_rz: 0.0
+shapes:
+  a:
+    type: box
+    size: [0.5, 0.5, 0.5]
+    center: [0, 0, 0]
+  b_box:
+    type: box
+    size: [0.5, 0.5, 0.5]
+    center: [0, 0, 0]
+  turned_b:
+    type: rotate
+    shape: b_box
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+output: [a, b]
+constraints:
+  b_level: {type: align, face_a: a/bottom, face_b: b_box/bottom}
+  b_square: {type: parallel, face_a: a/right, face_b: b_box/left}
+  b_clear: {type: interference, bodies: [a, b], clearance: 0.05, resolution: 64}

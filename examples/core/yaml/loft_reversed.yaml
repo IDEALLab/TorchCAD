@@ -1,0 +1,27 @@
+name: loft_reversed
+bounds:
+  x: [-2.0, 2.0]
+  y: [-2.0, 2.0]
+  z: [-0.5, 4.5]
+  resolution: 512
+  batch_size: 1
+shapes:
+  circle_bottom:
+    type: circle
+    radius: 1.5
+    center: [0, 0]
+    plane: xy
+  square_top:
+    type: rectangle_sharp
+    size: [1.8, 1.8]
+    center: [0, 0]
+    plane: xy
+  reversed:
+    type: loft
+    shape_start: circle_bottom
+    shape_end: square_top
+    axis: z
+    min: 4
+    max: 0
+    rotation_end: 45
+output: reversed

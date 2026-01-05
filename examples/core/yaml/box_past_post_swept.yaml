@@ -1,0 +1,38 @@
+# A box slides along x past a round post. The interference entry with path: measures the box (bodies[0]) along
+# its whole path against the post (bodies[1]).
+# Try (Assembly tab): at offset 0.3 the box hits the post: x. Click Solve: Solve moves offset until the row reads
+# 0, near offset 0.5 (post radius 0.3 + half the box width 0.2). Click the row: the box moves to t*, the path time
+# where it grazes the post.
+name: box_past_post_swept
+bounds:
+  x: [-1.5, 1.5]
+  y: [-1.2, 1.2]
+  z: [-0.8, 0.8]
+  resolution: 64
+  batch_size: 1
+params:
+  offset: 0.3
+shapes:
+  post_circle:
+    type: circle
+    radius: 0.3
+    center: [0, 0]
+    plane: xy
+  post:
+    type: extrude
+    shape: post_circle
+    axis: z
+    min: -0.5
+    max: 0.5
+  box:
+    type: box
+    size: [0.4, 0.4, 0.4]
+    center: [-1.0, $offset, 0]
+output: [post, box]
+paths:
+  slide:
+    type: linear
+    shape: box
+    translate_by: [2.0, 0, 0]
+constraints:
+  pass_by: {type: interference, bodies: [box, post], clearance: 0.0, resolution: 32, path: slide}

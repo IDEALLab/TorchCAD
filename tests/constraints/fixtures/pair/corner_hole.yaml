@@ -1,0 +1,69 @@
+name: corner_hole
+# A hole crossing a block's corner (3D analog of the 2D corner case); a tilted rod moves from inside the hole out through the open corner. Faces: hole wall (cut), rod side.
+# Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  block_x: 0.0
+  block_y: 0.0
+  block_z: 0.0
+  block_rx: 0.0
+  block_ry: 0.0
+  block_rz: 0.0
+  rod_x: 0.36
+  rod_y: 0.38
+  rod_z: 0.0
+  rod_rx: 8.0
+  rod_ry: 0.0
+  rod_rz: 0.0
+shapes:
+  block_box:
+    type: box
+    size: [1.0, 1.0, 0.6]
+    center: [0, 0, 0]
+  hole_disk:
+    type: circle
+    radius: 0.25
+    center: [0.4, 0.4]
+    plane: xy
+  hole:
+    type: extrude
+    shape: hole_disk
+    axis: z
+    min: -0.5
+    max: 0.5
+  block_shape:
+    type: difference
+    shapes: [block_box, hole]
+  rod_disk:
+    type: circle
+    radius: 0.06
+    center: [0, 0]
+    plane: xy
+  rod_shape:
+    type: extrude
+    shape: rod_disk
+    axis: z
+    min: -0.25
+    max: 0.25
+  turned_block:
+    type: rotate
+    shape: block_shape
+    rotation_vector: [$block_rx, $block_ry, $block_rz]
+  block:
+    type: translate
+    shape: turned_block
+    offset: [$block_x, $block_y, $block_z]
+  turned_rod:
+    type: rotate
+    shape: rod_shape
+    rotation_vector: [$rod_rx, $rod_ry, $rod_rz]
+  rod:
+    type: translate
+    shape: turned_rod
+    offset: [$rod_x, $rod_y, $rod_z]
+output: [block, rod]

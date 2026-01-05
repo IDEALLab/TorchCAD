@@ -1,0 +1,191 @@
+# Assembly demo: one scene to try the whole Assembly tab (constraint dock, face paint, Solve, path, Worst case).
+# Bodies: a fixed base (floor + back rail + side rail), a block with a bore along y, a shaft, a lid, a post and an arm.
+# Every moving part starts out of place: Solve (moves every scalar param below) puts them back.
+# Face constraints at the end of the file, one or more per type:
+#   block_in_corner   seat           block seated 3-2-1: bottom on floor, front on back rail, left on side rail
+#   shaft_in_bore     coaxial        shaft axis on the block's bore axis (spin stays free)
+#   shaft_sticks_out  distance       shaft end cap 0.3 behind the block's back face (flat-flat)
+#   lid_on_block      touch          lid bottom on block top (normals opposite)
+#   lid_flush_left    align          lid left flush with block left (normals the same)
+#   lid_flush_front   align          lid front flush with block front
+#   post_upright      perpendicular  post axis perpendicular to the floor
+#   post_from_rail    distance       post axis 1.6 from the side rail (to: axis)
+#   post_hover        gap            post bottom 0.05 .. 0.15 above the floor (minimum and maximum)
+#   arm_tilt          angle          arm bottom normal 150 deg from the floor's, about x: the arm tilts 30 deg
+#   arm_square        parallel       arm left parallel to the side rail
+#   shaft_clear       interference   shaft 0.01 clear of the block: it starts cutting through the bore wall (x), the
+#                                    coaxial row centers it in the bore (radial play 0.02), so both end ok
+#   lid_clear_of_arm  interference   lid 0.02 clear of the arm: ok before and after Solve (the arm is high)
+# Path: lift_lid moves the lid straight up through the arm. After Solve, Worst case finds the overlap at t ~ 0.64.
+# Pose of each moving body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
+name: assembly_demo
+bounds:
+  x: [-0.4, 2.6]
+  y: [-0.4, 1.8]
+  z: [-0.4, 1.8]
+  resolution: 64
+  batch_size: 1
+params:
+  block_x: 0.15
+  block_y: 0.2
+  block_z: 0.2
+  block_rx: 4.0
+  block_ry: -3.0
+  block_rz: 10.0
+  shaft_x: 0.5
+  shaft_y: 0.45
+  shaft_z: 0.5
+  shaft_rx: 12.0
+  shaft_ry: 0.0
+  shaft_rz: 0.0
+  lid_x: 0.1
+  lid_y: 0.05
+  lid_z: 0.55
+  lid_rx: 6.0
+  lid_ry: 0.0
+  lid_rz: -8.0
+  post_x: 1.4
+  post_y: 0.9
+  post_z: 0.3
+  post_rx: 10.0
+  post_ry: -8.0
+  post_rz: 0.0
+  arm_x: 0.3
+  arm_y: 0.25
+  arm_z: 1.0
+  arm_rx: 20.0
+  arm_ry: 5.0
+  arm_rz: 0.0
+shapes:
+  # Base (fixed): floor with a back rail (y < 0) and a side rail (x < 0), corner at the origin.
+  floor:
+    type: box
+    size: [2.4, 1.6, 0.2]
+    center: [1.2, 0.8, -0.1]
+  back_rail:
+    type: box
+    size: [2.4, 0.2, 0.5]
+    center: [1.2, -0.1, 0.25]
+  side_rail:
+    type: box
+    size: [0.2, 1.6, 0.5]
+    center: [-0.1, 0.8, 0.25]
+  base:
+    type: union
+    shapes: [floor, back_rail, side_rail]
+  # Block: box (corner at its origin) minus a bore along y.
+  block_box:
+    type: box
+    size: [0.6, 0.5, 0.4]
+    center: [0.3, 0.25, 0.2]
+  bore_disk:
+    type: circle
+    radius: 0.12
+    center: [0.3, 0.2]
+    plane: xz
+  bore:
+    type: extrude
+    shape: bore_disk
+    axis: y
+    min: -0.1
+    max: 0.6
+  block_shape:
+    type: difference
+    shapes: [block_box, bore]
+  turned_block:
+    type: rotate
+    shape: block_shape
+    rotation_vector: [$block_rx, $block_ry, $block_rz]
+  block:
+    type: translate
+    shape: turned_block
+    offset: [$block_x, $block_y, $block_z]
+  # Shaft: rod along y, thinner than the bore.
+  shaft_disk:
+    type: circle
+    radius: 0.1
+    center: [0, 0]
+    plane: xz
+  shaft_rod:
+    type: extrude
+    shape: shaft_disk
+    axis: y
+    min: 0.0
+    max: 0.7
+  turned_shaft:
+    type: rotate
+    shape: shaft_rod
+    rotation_vector: [$shaft_rx, $shaft_ry, $shaft_rz]
+  shaft:
+    type: translate
+    shape: turned_shaft
+    offset: [$shaft_x, $shaft_y, $shaft_z]
+  # Lid: plate with the block's footprint (corner at its origin).
+  lid_box:
+    type: box
+    size: [0.6, 0.5, 0.08]
+    center: [0.3, 0.25, 0.04]
+  turned_lid:
+    type: rotate
+    shape: lid_box
+    rotation_vector: [$lid_rx, $lid_ry, $lid_rz]
+  lid:
+    type: translate
+    shape: turned_lid
+    offset: [$lid_x, $lid_y, $lid_z]
+  # Post: upright cylinder, bottom cap at its origin.
+  post_disk:
+    type: circle
+    radius: 0.12
+    center: [0, 0]
+    plane: xy
+  post_rod:
+    type: extrude
+    shape: post_disk
+    axis: z
+    min: 0.0
+    max: 0.6
+  turned_post:
+    type: rotate
+    shape: post_rod
+    rotation_vector: [$post_rx, $post_ry, $post_rz]
+  post:
+    type: translate
+    shape: turned_post
+    offset: [$post_x, $post_y, $post_z]
+  # Arm: thin plate above the lid, tilted about x.
+  arm_box:
+    type: box
+    size: [0.5, 0.4, 0.12]
+    center: [0, 0, 0]
+  turned_arm:
+    type: rotate
+    shape: arm_box
+    rotation_vector: [$arm_rx, $arm_ry, $arm_rz]
+  arm:
+    type: translate
+    shape: turned_arm
+    offset: [$arm_x, $arm_y, $arm_z]
+output: [base, block, shaft, lid, post, arm]
+paths:
+  lift_lid:
+    type: linear
+    shape: lid
+    translate_by: [0.0, 0.0, 1.0]
+constraints:
+  block_in_corner:
+    type: seat
+    walls: [floor/top, back_rail/back, side_rail/right]
+    faces: [block_box/bottom, block_box/front, block_box/left]
+  shaft_in_bore: {type: coaxial, face_a: bore/bore_disk, face_b: shaft_rod/shaft_disk}
+  shaft_sticks_out: {type: distance, face_a: block_box/back, face_b: shaft_rod/end, distance: 0.3}
+  lid_on_block: {type: touch, face_a: block_box/top, face_b: lid_box/bottom}
+  lid_flush_left: {type: align, face_a: block_box/left, face_b: lid_box/left}
+  lid_flush_front: {type: align, face_a: block_box/front, face_b: lid_box/front}
+  post_upright: {type: perpendicular, face_a: floor/top, face_b: post_rod/post_disk}
+  post_from_rail: {type: distance, face_a: side_rail/right, face_b: post_rod/post_disk, distance: 1.6, to: axis}
+  post_hover: {type: gap, face_a: floor/top, face_b: post_rod/start, minimum: 0.05, maximum: 0.15}
+  arm_tilt: {type: angle, face_a: floor/top, face_b: arm_box/bottom, degrees: 150, about: x}
+  arm_square: {type: parallel, face_a: side_rail/right, face_b: arm_box/left}
+  shaft_clear: {type: interference, bodies: [block, shaft], clearance: 0.01, resolution: 64}
+  lid_clear_of_arm: {type: interference, bodies: [lid, arm], clearance: 0.02, resolution: 32}

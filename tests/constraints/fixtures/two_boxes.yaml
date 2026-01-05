@@ -1,0 +1,54 @@
+name: two_boxes
+# Two posed boxes. Pose of body `b` = params b_x, b_y, b_z (offset) and b_rx, b_ry, b_rz (rotation vector, degrees):
+# the numbers the lab's optimizer moves. Scalars, because the GUI keeps only scalar params.
+# The constraint at the end of the file: Gap (minimum 0.1) a's top + b's bottom: b turns parallel, facing a, at least
+# 0.1 above it. The commented entry is an alternative: Gap (maximum -0.02) on the same faces, a press fit where b sinks
+# 0.02 or more into a. A solver (outside TorchCAD) moves b.
+bounds:
+  x: [-2, 2]
+  y: [-2, 2]
+  z: [-2, 2]
+  resolution: 64
+  batch_size: 1
+params:
+  a_x: 0.0
+  a_y: 0.0
+  a_z: -0.4
+  a_rx: 0.0
+  a_ry: 0.0
+  a_rz: 0.0
+  b_x: 0.2
+  b_y: 0.1
+  b_z: 0.5
+  b_rx: 20.0
+  b_ry: -15.0
+  b_rz: 30.0
+shapes:
+  box_a:
+    type: box
+    size: [1.6, 1.2, 0.4]
+    center: [0, 0, 0]
+  turned_a:
+    type: rotate
+    shape: box_a
+    rotation_vector: [$a_rx, $a_ry, $a_rz]
+  a:
+    type: translate
+    shape: turned_a
+    offset: [$a_x, $a_y, $a_z]
+  box_b:
+    type: box
+    size: [0.6, 0.5, 0.3]
+    center: [0, 0, 0]
+  turned_b:
+    type: rotate
+    shape: box_b
+    rotation_vector: [$b_rx, $b_ry, $b_rz]
+  b:
+    type: translate
+    shape: turned_b
+    offset: [$b_x, $b_y, $b_z]
+output: [a, b]
+constraints:
+  b_clear_of_a: {type: gap, face_a: box_a/top, face_b: box_b/bottom, minimum: 0.1}
+#  b_pressed_into_a: {type: gap, face_a: box_a/top, face_b: box_b/bottom, maximum: -0.02}
