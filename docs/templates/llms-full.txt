@@ -17,9 +17,9 @@ Gallery: Assemblies modeled in TorchCAD, among them a robot arm, a rocket engine
 pip install torchcad
 ```
 
-## Differentiable face-to-face constraints
+## Differentiable Face-to-Face Constraints
 
-Constraints such as touch, distance or angle are declared in the YAML DSL and evaluated jointly with a single call: `prog.evaluate_constraints()`. This call does not solve these constraints. Instead, it returns two differentiable quantities for each constraint.
+Constraints such as touch, distance or angle are declared in the YAML DSL and evaluated jointly with a single call: `prog.evaluate_constraints()`. This call returns differentiable metrics for each constraint which smoothly, across topologies, measure: (i) do the referenced faces exist and (ii) by how much is the constraint violated?
 
 Figure: LiDAR module on a round base. The housing is drawn as thin outlines, so that the circuit boards, the lens and the carriers inside are visible, and only mated faces are colored. Two pairs of mated faces are named: tx_flat/left on the housing with tx_carrier_flange/left on the transmitter carrier in orange, and lens_floor/bottom on the housing with lens_250_block/bottom on the lens in purple.
 
@@ -44,11 +44,34 @@ R = prog.evaluate_constraints()
 loss = R['lens_seat'].equalities.square().sum()
 ```
 
-## Solid-to-solid interference checking
+## Mesh Extraction with Sharp Edges and Persistent Face and Edge Labels
 
-A differentiable metric for solid-to-solid interference that combines an octree-based overlap volume with a deepest-point search to resolve small interference. It is zero when the bodies do not interfere and positive when they do.
+Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.
 
-Figure: Two views of robot arms that install a circuit board under a curved sheet part. At the start, purple cells mark where the bodies overlap. After 200 iterations of optimization no purple cells are left. Co-design of component and robotic assembly for a roof pod's molded sheet structural backbone.
+Figure: Triangle mesh of a bracket, a flat plate with a round boss, with sharp edges drawn as dark lines. The top of the plate is labeled as the face bracket/solid/plate/top. The upper rim of the boss is highlighted and labeled as the edge between the faces bracket/solid/boss/end and bracket/solid/boss/boss_circle.
+
+`meshing.py`
+
+```python
+prog = CADProgram.load_from_yaml('bracket.yaml')
+mesh = prog.feature_mesh(resolution=48)
+
+labels = mesh.labels[0]
+labels.face_names   # one name per face
+labels.curve_faces  # two faces per edge
+```
+
+## Persistent Face Naming Before and After Topology Changes
+
+TorchCAD does not suffer from the persistent naming problem since face names are derived statically from tree leaves. (In this case "start" refers to the start face of an extrude, which was used to cut these fluid channels.)
+
+Figure: Cold plate with parallel cooling channels at two iterations of an optimization. At iteration 0 the faces channel_7/start and channel_5/start are marked. At iteration 59 channel 7 has closed and is gone, and channel_5/start is still marked on the same, now wider channel.
+
+## Solid-to-Solid Interference Checking
+
+A differentiable metric for solid-to-solid interference that combines an octree-based overlap volume with a deepest-point search to resolve small interference. Evaluated along a path, it allows co-optimizing assembly trajectories and component geometry: here, the service hatch of a blended-wing-body UAV and the robotic installation of a battery, an avionics module and two screws through this hatch.
+
+Figure: A slider compares the initial and the optimized design for three assembly steps at the hatch of a blended-wing-body aircraft: battery, module and screws. In the initial design red and purple cells mark where the bodies overlap. In the optimized design the hatch is longer and no overlap cells are left.
 
 `interference.yaml`
 
@@ -67,33 +90,10 @@ constraints:
 Q = prog.evaluate_interferences()
 ```
 
-## Mesh extraction with sharp edges and persistent face and edge labels
-
-Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.
-
-Figure: Triangle mesh of a bracket, a flat plate with a round boss, with sharp edges drawn as dark lines. The top of the plate is labeled as the face bracket/solid/plate/top. The upper rim of the boss is highlighted and labeled as the edge between the faces bracket/solid/boss/end and bracket/solid/boss/boss_circle.
-
-`meshing.py`
-
-```python
-prog = CADProgram.load_from_yaml('bracket.yaml')
-mesh = prog.feature_mesh(resolution=48)
-
-labels = mesh.labels[0]
-labels.face_names   # one name per face
-labels.curve_faces  # two faces per edge
-```
-
-## Persistent face naming before and after topology changes
-
-TorchCAD does not suffer from the persistent naming problem since face names are derived statically from tree leaves. In this case "start" refers to the start face of an extrude, which was used to cut these fluid channels.
-
-Figure: Cold plate with parallel cooling channels at two iterations of an optimization. At iteration 0 the faces channel_7/start and channel_5/start are marked. At iteration 59 channel 7 has closed and is gone, and channel_5/start is still marked on the same, now wider channel.
-
 ## Cite
 
 ```bibtex
-@misc{aebersold2026torchcad,
+@misc{torchcad2026,
   title         = {TorchCAD: A Differentiable Implicit Geometry Kernel},
   author        = {Aebersold, Tim and Br{\"a}unlich, Gerhard and Fuge, Mark},
   year          = {2026},

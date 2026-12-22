@@ -184,7 +184,7 @@ A = prog.compute_surface_area(MeshResult)
 ## Citation
 
 ```bibtex
-@misc{aebersold2026torchcad,
+@misc{torchcad2026,
   title         = {TorchCAD: A Differentiable Implicit Geometry Kernel},
   author        = {Aebersold, Tim and Br{\"a}unlich, Gerhard and Fuge, Mark},
   year          = {2026},
