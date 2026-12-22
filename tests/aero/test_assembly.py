@@ -179,10 +179,10 @@ def test_symmetric_list_per_surface():
     assert asm.CL > 0
 
 
-def test_assembly_add_to_plotter():
+def test_assembly_add_to_plotter(monkeypatch: pytest.MonkeyPatch) -> None:
     """The coupled result overlays every surface's panels off-screen."""
     pv = pytest.importorskip("pyvista")
-    pv.OFF_SCREEN = True
+    monkeypatch.setattr(pv, "OFF_SCREEN", True)
     asm = solve_assembly_vlm(
         [_main(), _tail()],
         velocity=50.0,

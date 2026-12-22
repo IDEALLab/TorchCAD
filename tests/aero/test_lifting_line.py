@@ -197,9 +197,9 @@ def test_cross_check_vs_vlm():
     assert abs(ll.CL - vlm.CL) / vlm.CL < 0.2  # same ballpark inviscid lift
 
 
-def test_add_to_plotter():
+def test_add_to_plotter(monkeypatch: pytest.MonkeyPatch) -> None:
     pv = pytest.importorskip("pyvista")
-    pv.OFF_SCREEN = True
+    monkeypatch.setattr(pv, "OFF_SCREEN", True)
     res = solve_wing_lifting_line(
         _rect_wing(0.15, -0.05, span=8.0, chord=1.0),
         velocity=50.0,
@@ -213,9 +213,9 @@ def test_add_to_plotter():
 
 
 @pytest.mark.slow
-def test_program_visualize_ll_overlay():
+def test_program_visualize_ll_overlay(monkeypatch: pytest.MonkeyPatch) -> None:
     pv = pytest.importorskip("pyvista")
-    pv.OFF_SCREEN = True
+    monkeypatch.setattr(pv, "OFF_SCREEN", True)
     from torchcad import CADProgram
 
     yaml_path = (

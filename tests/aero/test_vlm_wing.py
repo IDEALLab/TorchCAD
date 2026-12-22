@@ -74,9 +74,9 @@ def test_solve_wing_vlm_accepts_tensor_inputs():
     assert res.CL > 0
 
 
-def test_vlm_result_add_to_plotter():
+def test_vlm_result_add_to_plotter(monkeypatch: pytest.MonkeyPatch) -> None:
     pv = pytest.importorskip("pyvista")
-    pv.OFF_SCREEN = True
+    monkeypatch.setattr(pv, "OFF_SCREEN", True)
     res = solve_wing_vlm(_wing(), velocity=50.0, alpha_deg=4.0, n_span=12, n_chord=6)
     plotter = pv.Plotter()
     res.add_to_plotter(plotter)
@@ -85,9 +85,9 @@ def test_vlm_result_add_to_plotter():
 
 
 @pytest.mark.slow
-def test_program_visualize_vlm_overlay():
+def test_program_visualize_vlm_overlay(monkeypatch: pytest.MonkeyPatch) -> None:
     pv = pytest.importorskip("pyvista")
-    pv.OFF_SCREEN = True
+    monkeypatch.setattr(pv, "OFF_SCREEN", True)
     from torchcad import CADProgram
 
     yaml_path = (

@@ -1,7 +1,6 @@
 """Tests for see-through and hidden bodies: the opacity rule and the right-click body pick (off screen)."""
 
 import pytest
-import pyvista as pv
 
 from torchcad.gui.seethrough import (
     HIDDEN,
@@ -22,6 +21,7 @@ def test_opacity_rule():
 @pytest.fixture
 def two_boxes():
     """A front box (z = 1) in front of a back box (z = -1), seen from +z, both under the window center."""
+    pv = pytest.importorskip("pyvista")
     plotter = pv.Plotter(off_screen=True, window_size=(200, 200))
     plotter.add_mesh(pv.Cube(center=(0, 0, 1)), name="front")
     plotter.add_mesh(pv.Cube(center=(0, 0, -1)), name="back")

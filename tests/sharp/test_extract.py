@@ -125,7 +125,9 @@ def test_extract_coplanar_steps() -> None:
         [names[f].split("/")[-1] for f in w[:, 0].tolist()],
         [names[f].split("/")[-1] for f in w[:, 1].tolist()],
     )
-    seam = torch.tensor([s0 != s1 and f0 == f1 for s0, s1, f0, f1 in zip(*step, *face_side)])
+    seam = torch.tensor(
+        [s0 != s1 and f0 == f1 for s0, s1, f0, f1 in zip(*step, *face_side)]
+    )
     assert seam.sum() > 20 and r.edge_points.smooth[seam].all()
     top = torch.tensor([0.1 if s == "step_1" else 0.3 for s in step[0]], dtype=p.dtype)
     assert ((p[:, 2] - top).abs()[seam] < 1e-6).all()  # float32 constants

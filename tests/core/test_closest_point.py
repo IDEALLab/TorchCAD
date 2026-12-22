@@ -250,7 +250,9 @@ def test_bezier_surface_distance_matches_reference() -> None:
     query = (torch.rand(1, 4000, 3, generator=gen, dtype=torch.float64) - 0.5) * 5.0
     u, v = surface._closest_uv(query, net, n_newton=20)
     found = (surface._eval_surface(net, u, v) - query).norm(dim=-1)
-    reference, ref_u, ref_v = _surface_reference_distance(query, net)
+    # 250 queries at a time: the 128 x 128 samples of all 4000 at once run a CI machine out of memory
+    chunks = [_surface_reference_distance(q, net) for q in query.split(250, dim=1)]
+    reference, ref_u, ref_v = (torch.cat(parts, dim=1) for parts in zip(*chunks))
     interior = (ref_u > 0.01) & (ref_u < 0.99) & (ref_v > 0.01) & (ref_v < 0.99)
     assert interior.sum() > 1000
     assert (found - reference)[interior].abs().max() < 1e-6
@@ -275,11 +277,16 @@ def test_bezier_surface_is_lipschitz_near_surface() -> None:
         torch.randn(200_000, 3, generator=gen, dtype=torch.float64), dim=-1
     )
     h = 1e-4
-    with torch.no_grad():
-        vp, vq = shape(p)[0], shape(p + h * direction)[0]
-        u, v = surface._closest_uv(p.unsqueeze(0), net)
-        dist = (surface._eval_surface(net, u, v) - p.unsqueeze(0)).norm(dim=-1)[0]
-    ratio = (vq - vp).abs() / h
+    ratios, dists = [], []
+    # 50,000 points at a time: all at once take about 6 GB, close to what a CI machine has
+    for p_part, dir_part in zip(p.split(50_000), direction.split(50_000)):
+        with torch.no_grad():
+            vp, vq = shape(p_part)[0], shape(p_part + h * dir_part)[0]
+            query = p_part.unsqueeze(0)
+            u, v = surface._closest_uv(query, net)
+            dists.append((surface._eval_surface(net, u, v) - query).norm(dim=-1)[0])
+        ratios.append((vq - vp).abs() / h)
+    ratio, dist = torch.cat(ratios), torch.cat(dists)
     near = dist < 0.05
     assert near.sum() > 1000
     assert ratio[near].max() < 1.0 + 1e-3
