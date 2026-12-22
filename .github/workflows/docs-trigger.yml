@@ -21,5 +21,6 @@ jobs:
           --form-string "ref=docs-deploy" \
           https://gitlab.ethz.ch/api/v4/projects/65547/trigger/pipeline)
         echo "GitLab answered with HTTP $code"
+        if [ "$code" != 201 ]; then head -c 600 answer.json | sed 's/<[^>]*>/ /g' | tr -s ' \n' ' '; echo; fi
         test "$code" = 201
         echo "Pipeline $(jq -r '.id' answer.json), status $(jq -r '.status' answer.json)"
