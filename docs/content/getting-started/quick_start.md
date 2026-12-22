@@ -3,6 +3,21 @@ title: Quick Start
 description: Write a program, extract a mesh, change parameters and take gradients
 ---
 
+A TorchCAD program is a tree of shapes, declared in YAML. Its numbers can be parameters, which you override with
+PyTorch tensors.
+
+```
+YAML program
+    ↓
+CADProgram                       (tree of shapes, parameters)
+    ↓
+prog(points [N, 3]) → [B, N]     (signed distance field of B designs)
+    ↓
+prog.mesh()                      (octree mesher)
+    ↓
+vertices [V, 3], faces [F, 3]    (one mesh per design, differentiable)
+```
+
 ## Write a program
 
 Every program needs `bounds` (with `batch_size`), `shapes` and `output`. Save this as `sphere.yaml`:

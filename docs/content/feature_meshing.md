@@ -32,22 +32,15 @@ labels.face_names
 #  'bracket/boss/end']
 ```
 
-## Signature
+## Call
 
 ```python
 prog.feature_mesh(resolution=None, spacing=None, bodies="render", **settings)
 ```
 
-| Argument | Meaning |
-|---|---|
-| `resolution` | cells of the base mesh across the largest extent of the bounds, rounded up to a power of 2. Default: `bounds.resolution` |
-| `spacing` | cell size in model units, instead of `resolution` |
-| `bodies` | `"render"` (default: the bodies under `render:` in the YAML, else all outputs) or `"all"` |
-| `settings` | fields of `torchcad.sharp.Config` by name, for example `edge_long=1.0` for shorter edges |
-
-A program with one output returns one `FeatureMeshResult`. A program with several outputs returns a dict from body name
-to `FeatureMeshResult`. Each result holds one mesh per design of the batch. All bodies and designs are meshed in one
-call.
+`resolution`, `spacing` and `bodies` mean the same as in [`prog.mesh`](octree_mesher.md#options-of-progmesh).
+`settings` are fields of `torchcad.sharp.Config` by name, for example `edge_long=1.0` for shorter edges. A program
+with several outputs returns a dict from body name to result, and each result holds one mesh per design of the batch.
 
 `FeatureMeshResult` is a `MeshResult` with one more field, `labels`. It works wherever a mesh does:
 `compute_volume`, `compute_surface_area`, `visualize`, `save_mesh_image`. Its vertices are float64.
@@ -114,20 +107,10 @@ rim = edge_segments(
 Two faces can meet in several curves, so `edge_segments` returns a list. In the [GUI](gui.md), the display mode
 **Feature mesh** draws the labels, and a click on a face, edge or corner shows its name.
 
-## How it works
-
-The mesher starts from a dual marching cubes mesh (see [Meshing](octree_mesher.md)). Each vertex is moved onto the
-surface and assigned to the face it lies on. A triangle whose vertices belong to different faces crosses an edge. There,
-the mesher solves for the point where both faces meet, or for the corner where three faces meet, and splits the triangle
-at these points. The mesh is then refined, relaxed near the edges and cleaned of folded triangles.
-
 ## Gradients
 
-<!-- verify after shape-velocity merge -->
-The mesh is extracted with detached parameters, and the gradients are attached to its final vertices in a separate step.
-Every triangle lies on a single face, so each vertex takes the velocity that best fits, by least squares, the normal
-speed of the triangles around it: a vertex in a face follows that face, a vertex on an edge follows both faces, and a
-corner follows all three.
+The vertices are differentiable in the parameters, as for every mesher (see [Gradients](octree_mesher.md#gradients)).
+A vertex in a face follows that face, a vertex on an edge follows both faces, and a corner follows all three.
 
 ```python
 import torch
@@ -144,16 +127,11 @@ boss_r.grad  # 6.28: the length of a circle is 2 pi r
 The number of triangles and the labels are discrete and carry no gradient. Without a parameter that requires grad, the
 vertices have no graph.
 
-## Resolution
-
-- Edges and corners are solved onto the exact geometry, so they are sharp at any resolution. A finer grid improves
-  curved faces and small features.
-- Start at 32 or 64. Every wall, gap and face should be at least one cell thick, with a cell size of the largest bounds
-  extent divided by `resolution`.
-- When the grid misses a thin face, a `ThinFaceWarning` names the faces and gives the resolution to use.
-
 ## Limits
 
+- Edges and corners are solved onto the exact geometry, so they are sharp at any resolution. Every wall, gap and face
+  should be at least one cell thick. When the grid misses a thin face, a `ThinFaceWarning` names the faces and gives
+  the resolution to use.
 - CPU and CUDA only. MPS has no float64.
 - `smooth_intersection`, `smooth_difference` and a `blend_union` of three or more shapes raise a `NotImplementedError`.
   Nest `blend_union` in pairs, or use `prog.mesh()`.

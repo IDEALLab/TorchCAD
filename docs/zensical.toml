@@ -6,6 +6,7 @@ site_url = "https://torchcad.ideal.ethz.ch/"
 repo_url = "https://github.com/IDEALLab/TorchCAD/"
 docs_dir = "content"
 
+extra_css = ["static/css/docs.css"]
 extra_javascript = [
     "js/mathjax.js",
     "https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"
@@ -14,9 +15,8 @@ extra_javascript = [
 nav = [
    {
      "Getting Started" = [
-       "getting-started/index.md",
-       "getting-started/quick_start.md",
        "getting-started/installation.md",
+       "getting-started/quick_start.md",
      ]
    },
    "shapes.md",

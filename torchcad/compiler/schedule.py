@@ -4,7 +4,7 @@ schedule() puts every value right before its first use: a depth-first walk from 
 order (post-order). Ops are pure, so any order that keeps args before their users gives the same
 values; with --fmad=false the kernel gives the same bits too. The CUDA runtime applies it to forward
 kernels only (runtime_cuda.forward_source): on reverse tapes the backward part needs most forward
-values anyway, and the measured kernels got slower (docs/content/compiler.md, Registers).
+values anyway, and the measured kernels got slower (torchcad/compiler/README.md, Registers).
 
 max_live() estimates the registers a tape needs: the most values live at one point of the order.
 The CUDA runtime caps the registers of a forward kernel when this is high (runtime_cuda.REGISTER_CAP).

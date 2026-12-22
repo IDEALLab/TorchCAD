@@ -16,8 +16,6 @@ with tets. All meshers read the `bounds` of the program.
 | [`prog.feature_mesh()`](feature_meshing.md) | triangles with face, edge and corner labels | yes, solved onto the exact edge | CPU, CUDA | yes |
 | [`prog.volume_mesh()`](shapes.md#volume-meshes) | tets for finite element analysis | no, edges are chamfered | CPU, MPS, CUDA | yes, at the surface nodes |
 
-<!-- verify after shape-velocity merge: the "Differentiable" entry of feature_mesh -->
-
 Use `prog.mesh()` for rendering, export, volume and area. Use `feature_mesh` when you need to select a face or an edge.
 Use `volume_mesh` for a simulation in the solid.
 
@@ -78,20 +76,10 @@ part of the gradient, because it does not change the shape.
 
 ## How the octree mesher works
 
-1. **Refine.** Start at 16³ cells. A cell with center x and half-diagonal r is split only if it can contain the
-   surface: |F(x)| ≤ L · r. L starts at 1.1 and is raised automatically for fields whose gradient is longer than 1, such
-   as CST wings, Bezier surfaces and smooth booleans. On CUDA, a body with a proven bound on its field is pruned with
-   that bound instead.
-2. **Cross.** On each edge of a finest cell whose ends have different signs, find the point where F = 0 and the normal
-   there. `dmc` interpolates linearly, `dc` refines the point with a few root-finding steps.
-3. **Place the vertices.** Each surface patch in a cell gets one vertex, up to four per cell, so the mesh stays
-   manifold. `dmc` takes the mean of the crossings. `dc` solves for the point that lies best on all tangent planes, which
-   puts it on a sharp edge or corner.
-4. **Connect.** Each crossed cell edge gives one quad, which is cut into two triangles along the flatter diagonal. `dc`
-   checks for folds and moves the vertex of a folded triangle back to the mean of its crossings.
-
-On CUDA all stages run as GPU kernels with the compiled field inlined. On the CPU and MPS the same stages run in plain
-PyTorch.
+The mesher refines an octree only where a cell can contain the surface, finds the points where the surface crosses the
+edges of the finest cells, and places one vertex per surface patch in a cell. `surface="dc"` puts that vertex on the
+point that lies best on all tangent planes, which gives sharp edges and corners. `surface="dmc"` takes the mean of the
+crossings, which bevels them. On CUDA all stages run as GPU kernels with the compiled field inlined.
 
 ## Limits
 
@@ -99,7 +87,5 @@ PyTorch.
 - Parts thinner than a cell can be missed. When the mesher detects this, a `ThinFaceWarning` gives the region and
   the resolution to use.
 - A shape that reaches past the `bounds` is cut off there, with a `ClippingWarning`.
-- L is measured on the surface that the mesher has found. A separate, steep part that the first pass misses completely
-  is not detected.
 - For an eager field with a large fixed cost per call, `octree` can be slower than `sparse-dmc`, because it makes more
   field calls.

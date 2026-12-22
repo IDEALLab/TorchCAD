@@ -1,0 +1,4 @@
+/* Code in the first column of a table (argument names, calls) stays on one line: no break inside a word. */
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+}

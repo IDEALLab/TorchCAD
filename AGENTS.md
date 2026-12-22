@@ -48,6 +48,8 @@ evaluated as signed distance fields, and meshed. The YAML reference is `docs/con
 - No operator overloading for shapes: use explicit function calls.
 - No implicit broadcasting or mixed batch sizes.
 - No reads of tensor values in Python (`float(t)`, `if t > 0`) on the SDF path: the compiler cannot trace them.
+- A step of a `fixed_iterations` solver loop does the same ops every time: no early stop, no branch on the step
+  number. The compiler records one step and repeats it (`torchcad/compiler/README.md`).
 
 ## Tests
 

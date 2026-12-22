@@ -23,7 +23,6 @@ The GUI needs `pip install "torchcad[gui]"` and is started with `torchcad gui`.
 
 ## Getting started
 
-- [Getting Started](https://torchcad.ideal.ethz.ch/getting-started/): What TorchCAD is and how its YAML → SDF → mesh pipeline works
 - [Quick Start](https://torchcad.ideal.ethz.ch/getting-started/quick_start/): Load a shape, extract a mesh, and visualize — minimal working example
 - [Installation](https://torchcad.ideal.ethz.ch/getting-started/installation/): Requirements and install steps for TorchCAD
 
