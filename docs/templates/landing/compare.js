@@ -3,7 +3,7 @@
 (() => {
   const figure = document.getElementById('compare');
   const stage = figure.querySelector('.stage'), range = figure.querySelector('input');
-  const images = [...stage.querySelectorAll('img')], buttons = [...figure.querySelectorAll('button')];
+  const images = [...stage.querySelectorAll('img[data-step]')], buttons = [...figure.querySelectorAll('button')];
   let step = 'battery';
 
   // The value is the share of the picture that shows the initial design.
