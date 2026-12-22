@@ -14,7 +14,8 @@ __device__ __forceinline__ scalar_t slot_value(const int* slot_body, const int* 
 // enclosure (tk_slot_bound, compiler/bounds: |f - v| <= L * r on the cell; keep unless |v| > L * r + margin).
 // Region L (region_res > 0, heuristic): at levels r >= region_res a cell of a slot with L > 0 uses
 // region_L[s, region] (an R^3 grid, R = region_res) in place of lipschitz[s].
-// centre (null on all but the last level): the centre value the test read (thin-part check, reference.thin_cells).
+// centre (null on all but the last level): f at the centre (thin-part check, reference.thin_cells); not fb[0],
+// the middle of an interval, which is not f there and can be inf.
 extern "C" __global__ void oct_keep(const long long* keys, const int* count, int cap, const scalar_t* geo,
     int resolution, int r, const scalar_t* lipschitz, scalar_t eps, const scalar_t* region_L, int region_res,
     const int* slot_body, const int* slot_design, const scalar_t* params, int n_params, int* flags,
@@ -25,20 +26,19 @@ extern "C" __global__ void oct_keep(const long long* keys, const int* count, int
   scalar_t h[3] = {1, 1, 1}, c[3] = {0, 0, 0}, half = 0, f = 0;
   if (valid) {
     cell_geometry(keys[t], geo, resolution, r, s, xyz, h, c, half);
-    if (lipschitz[s] > 0) f = slot_value(slot_body, slot_design, params, n_params, s, c[0], c[1], c[2]);
+    if (lipschitz[s] > 0 || centre) f = slot_value(slot_body, slot_design, params, n_params, s, c[0], c[1], c[2]);
   }
   if (t >= cap) return;
   if (!valid) { flags[t] = 0; return; }
+  if (centre) centre[t] = f;
   scalar_t L = cell_lipschitz(lipschitz, region_L, region_res, r, s, xyz);
   if (L > 0) {
     flags[t] = keep_by_lipschitz(f, L, half);
-    if (centre) centre[t] = f;
     return;
   }
   scalar_t fb[2];
   tk_slot_bound(slot_body[s], c[0], c[1], c[2], params, slot_design[s], n_params, half, fb);
   flags[t] = !(fabs(fb[0]) > fb[1] * half * (scalar_t)(1 + BOUND_ROUNDING) + eps);
-  if (centre) centre[t] = fb[0];
 }
 
 // Stage 2: field at each unique corner.

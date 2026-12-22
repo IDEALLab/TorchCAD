@@ -103,7 +103,7 @@ shapes:
     shapes: [solid, cuts]
   chamfer_box:
     type: box
-    size: [1.6, 1.2, 1.6]
+    size: [2.2, 1.2, 2.2]
     center: [0, 0, 0]
   chamfer_turned:
     type: rotate

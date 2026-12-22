@@ -118,8 +118,7 @@ def refine(
     device: torch.device,
     region: Tensor | None = None,
 ) -> tuple[Tensor, Tensor]:
-    """Stage 1: sorted keys [K] of the finest cells near the surface of each slot, and f at their centres [K]
-    (the value the keep test read).
+    """Stage 1: sorted keys [K] of the finest cells near the surface of each slot, and f at their centres [K].
 
     A cell can hold a zero of f only if |f(centre)| <= L * |h| / 2. Children of kept cells are
     tested at the next level, down to the target resolution (tested too). lipschitz: L per slot; a slot
@@ -172,7 +171,8 @@ def refine(
                 centre[i], slot[i], half.expand(i.shape[0])
             )
             keep[i] = ~(v.abs() > L * half * (1 + ROUNDING) + bound_margin(grid))
-            value[i] = v.to(value.dtype)
+            if r == grid.resolution:  # v is the middle of an interval, not f(centre)
+                value[i] = field.value(centre[i], slot[i]).to(value.dtype)
         slot, xyz = slot[keep], xyz[keep]
         if r == grid.resolution:
             keys, order = torch.sort(layout.encode(slot, xyz))
