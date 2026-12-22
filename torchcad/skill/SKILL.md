@@ -48,10 +48,10 @@ Flags on `snapshot`:
 from torchcad import CADProgram
 
 prog = CADProgram.load_from_yaml("part.yaml")
-prog.evaluate_constraints()      # residuals of the face constraints
-prog.evaluate_interferences()    # overlap and clearance of the interference constraints
-mesh = prog.feature_mesh()       # sharp edges, labels by face name
-mesh.labels[0].face_names        # e.g. bracket/plate/top
+prog.evaluate_constraints()  # residuals of the face constraints
+prog.evaluate_interferences()  # overlap and clearance of the interference constraints
+mesh = prog.feature_mesh()  # sharp edges, labels by face name
+mesh.labels[0].face_names  # e.g. bracket/plate/top
 ```
 
 Use the face names to select faces and edges. See `docs/content/feature_meshing.md`.

@@ -143,7 +143,9 @@ from torchcad.utils import get_batch_size, tensorify_shape_def, validate_tensor
 radius = validate_tensor(torch.tensor([[1.0]]), vec_size=1, name="radius")
 
 # The common batch size of several tensors or shapes
-batch_size = get_batch_size(torch.ones(2, 1), torch.ones(2, 3), names=["radius", "center"])
+batch_size = get_batch_size(
+    torch.ones(2, 1), torch.ones(2, 3), names=["radius", "center"]
+)
 
 # The conversion of the YAML loader
 shape_def = {"type": "sphere", "radius": 1.0, "center": [0, 0, 0]}

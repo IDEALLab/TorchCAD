@@ -96,12 +96,19 @@ def face_triangles(labels, name):
 
 def edge_segments(labels, face_a, face_b):
     pair = {labels.face_names.index(face_a), labels.face_names.index(face_b)}
-    curves = [k for k, faces in enumerate(labels.curve_faces.tolist()) if set(faces) == pair]
-    return [labels.seg[labels.curve_offsets[k] : labels.curve_offsets[k + 1]] for k in curves]
+    curves = [
+        k for k, faces in enumerate(labels.curve_faces.tolist()) if set(faces) == pair
+    ]
+    return [
+        labels.seg[labels.curve_offsets[k] : labels.curve_offsets[k + 1]]
+        for k in curves
+    ]
 
 
 top = face_triangles(labels, "bracket/plate/top")  # [T_top, 3] node indices
-rim = edge_segments(labels, "bracket/plate/top", "bracket/boss/boss_circle")  # one curve, a circle
+rim = edge_segments(
+    labels, "bracket/plate/top", "bracket/boss/boss_circle"
+)  # one curve, a circle
 ```
 
 Two faces can meet in several curves, so `edge_segments` returns a list. In the [GUI](gui.md), the display mode

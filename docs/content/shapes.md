@@ -626,7 +626,9 @@ radius = torch.tensor([[1.0]], requires_grad=True)
 ball = prog.with_params(radius=radius)  # a sphere at the origin
 
 origin = torch.tensor([[[0.0, 0.0, 3.0], [1.5, 0.0, 3.0]]])  # [B, N, 3]
-direction = torch.tensor([[[0.0, 0.0, -1.0], [0.0, 0.0, -1.0]]])  # [B, N, 3], unit length
+direction = torch.tensor(
+    [[[0.0, 0.0, -1.0], [0.0, 0.0, -1.0]]]
+)  # [B, N, 3], unit length
 hit = ball.ray_cast(None, origin, direction)
 
 hit.mask  # [B, N] True where the ray hits: [[True, False]]

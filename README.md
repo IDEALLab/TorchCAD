@@ -92,7 +92,7 @@ Then, in python, the YAML-defined program is loaded once.
 import torch
 from torchcad import CADProgram
 
-prog = CADProgram.load_from_yaml('assembly.yaml')
+prog = CADProgram.load_from_yaml("assembly.yaml")
 ```
 
 It can then be evaluated for a batch of `B` parameter values at `N` query points, which evaluates `B` different geometries in parallel in a single call:
@@ -147,7 +147,7 @@ All geometric checks are evaluated for the whole batch 'B' and can be used direc
 import torch
 from torchcad import CADProgram
 
-prog = CADProgram.load_from_yaml('assembly.yaml')
+prog = CADProgram.load_from_yaml("assembly.yaml")
 b_x = torch.linspace(-0.3, 0.3, 8).unsqueeze(1).requires_grad_()  # [B, 1]
 b_z = torch.linspace(0.3, 0.7, 8).unsqueeze(1).requires_grad_()
 
@@ -156,8 +156,7 @@ for step in range(100):
     design = prog.with_params(b_x=b_x, b_z=b_z)
     R = design.evaluate_constraints()
     Q = design.evaluate_interferences()
-    loss = R['b_on_a'].equalities.square().sum() \
-        + Q['b_clear'].inequalities.sum()
+    loss = R["b_on_a"].equalities.square().sum() + Q["b_clear"].inequalities.sum()
     optimizer.zero_grad()
     loss.backward()
     optimizer.step()
@@ -173,7 +172,7 @@ The mesh from `prog.mesh()` is differentiable with respect to the parameters, an
 ```python
 from torchcad import CADProgram
 
-prog = CADProgram.load_from_yaml('assembly.yaml')
+prog = CADProgram.load_from_yaml("assembly.yaml")
 labeled = prog.feature_mesh(resolution=48)  # labeled['a'].labels
 
 MeshResult = prog.mesh()  # one mesh per body

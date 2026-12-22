@@ -161,7 +161,7 @@ Then, for usage in Python (*e.g.*, in optimization or training), the program is 
 `optimization.py`
 
 ```python
-prog = CADProgram.load_from_yaml('assembly.yaml')
+prog = CADProgram.load_from_yaml("assembly.yaml")
 ```
 
 and can then be evaluated (*i.e.*, call $F(\mathbf{x}, \boldsymbol{\theta})$) for a batch of $B$ parameter values `b_z` at query points $\mathbf{x}$, which evaluates $B$ different geometries in *parallel* in a single call:
@@ -587,8 +587,7 @@ with the residuals computed directly on GPU. Since these residuals are different
 `train.py`
 
 ```python
-loss = R['b_on_a'].equalities.square().sum() \
-    + Q['b_clear'].inequalities.sum()
+loss = R["b_on_a"].equalities.square().sum() + Q["b_clear"].inequalities.sum()
 ```
 
 In our view, this will open up many exciting possibilities in ML for engineering.
