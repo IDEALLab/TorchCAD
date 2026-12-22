@@ -13,17 +13,16 @@ DATUM_POLICY = "propagate"
 
 
 @loadable_shape()
-def mirror(shape: Shape, plane: str, offset: Tensor | None = None) -> Shape:
+def mirror(shape: Shape, plane: str, offset: Tensor) -> Shape:
     """
     Reflect shape across a plane. Returns reflected copy only (not merged).
 
-    To get symmetric merged shape, use: union(original, mirror(original, plane))
+    To get symmetric merged shape, use: union(original, mirror(original, plane, offset))
 
     Args:
         shape: Shape to reflect
         plane: Mirror plane - 'xy', 'xz', or 'yz'
-        offset: [1, 1] tensor - offset of mirror plane from origin (default: 0)
-                (Only scalar offsets supported)
+        offset: [B, 1] tensor - position of the mirror plane along its normal (0: through the origin)
 
     Returns:
         Reflected Shape (at mirrored position)
@@ -46,10 +45,6 @@ def mirror(shape: Shape, plane: str, offset: Tensor | None = None) -> Shape:
 
     # Get batch size (strict - all must match)
     batch_size = get_batch_size(shape, offset_t, names=["shape", "offset"])
-
-    # Default offset to 0 (mirror through origin), on shape's device
-    if offset is None:
-        offset = torch.zeros(batch_size, 1, device=shape.device)
 
     axis_idx = PLANE_PERPENDICULAR_AXIS[plane].index
 

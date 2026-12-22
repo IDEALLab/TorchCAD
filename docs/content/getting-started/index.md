@@ -41,7 +41,6 @@ conditionals, so programs are easy to version, compare and generate.
   residuals
 - **[Mass properties](../mass_properties.md)**: mass, center of gravity and inertia
 - **[Aerodynamics](../aerodynamics.md)**: CST wings, vortex lattice, lifting line, airfoil polars
-- **[Graph format](../graph.md)**: programs as PyTorch Geometric graphs
 - **[GUI](../gui.md)**: live preview, analysis tools, design browser
 
 ## Next steps

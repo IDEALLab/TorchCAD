@@ -162,7 +162,8 @@ def test_wing_from_yaml():
 
     yaml_path = (
         Path(__file__).parent.parent.parent
-        / "examples"
+        / "tests"
+        / "programs"
         / "aero"
         / "yaml"
         / "trapezoidal_cst_wing.yaml"

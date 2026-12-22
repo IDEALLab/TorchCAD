@@ -11,7 +11,7 @@ from torchcad.gui.routing import (
     ports_render_data,
 )
 
-_EXAMPLE = "examples/core/yaml/cable_routed.yaml"
+_EXAMPLE = "tests/programs/core/yaml/cable_routed.yaml"
 
 
 def _prog():

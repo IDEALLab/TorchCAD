@@ -3,6 +3,7 @@
 import math
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 import torch
@@ -16,7 +17,7 @@ from torchcad.program import CADProgram
 from torchcad.stdlib.primitives import sphere
 
 ROOT = Path(__file__).parents[2]
-MULTI = ROOT / "examples" / "core" / "yaml" / "multi_body_three.yaml"
+MULTI = ROOT / "tests" / "programs" / "core" / "yaml" / "multi_body_three.yaml"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -222,7 +223,7 @@ def test_learned_lipschitz_is_reused(monkeypatch: pytest.MonkeyPatch) -> None:
     from torchcad.octree import api
 
     prog = CADProgram.load_from_yaml(
-        ROOT / "examples" / "aero" / "yaml" / "bwb_cst.yaml", device=DEVICE
+        ROOT / "tests" / "programs" / "aero" / "yaml" / "bwb_cst.yaml", device=DEVICE
     )
     calls = []
     original = api._extract
@@ -251,7 +252,7 @@ def test_region_table_self_corrects(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api, "REGION_RES", 16)
     api._learned.clear()
     prog = CADProgram.load_from_yaml(
-        ROOT / "examples" / "aero" / "yaml" / "bwb_cst.yaml", device=DEVICE
+        ROOT / "tests" / "programs" / "aero" / "yaml" / "bwb_cst.yaml", device=DEVICE
     )
     with torch.no_grad():
         first = prog.mesh(resolution=128)
@@ -272,7 +273,6 @@ def test_region_table_self_corrects(monkeypatch: pytest.MonkeyPatch) -> None:
     ("mesher", "option"),
     [
         ("sparse-dmc", {"surface": "dc"}),
-        ("skimage", {"surface": "dmc"}),
         ("octree", {"timer": object()}),
     ],
 )
@@ -296,29 +296,19 @@ def test_options_the_mesher_does_not_use_raise(mesher: Backend, option: dict) ->
         load().mesh(mesher=mesher, resolution=16, **option)
 
 
-def test_old_argument_names_warn_and_map() -> None:
-    """backend=<mesher> is the old mesher=, field_backend= the old backend=: both still work and warn."""
-    prog = load()
-    with pytest.warns(DeprecationWarning, match="mesher="):
-        old = prog.mesh(backend="sparse-dmc", resolution=16)
-    new = prog.mesh(mesher="sparse-dmc", resolution=16)
-    assert all(old[name].backend == "sparse-dmc" for name in old)
-    assert all(torch.equal(old[name].faces[0], new[name].faces[0]) for name in new)
-    with pytest.warns(DeprecationWarning, match="backend="):
-        old = prog.mesh(resolution=16, field_backend="eager")
-    new = prog.mesh(resolution=16, backend="eager")
-    assert all(torch.equal(old[name].faces[0], new[name].faces[0]) for name in new)
-    with pytest.raises(ValueError, match="once"):
-        prog.mesh(mesher="octree", backend="sparse-dmc")
-    with pytest.raises(ValueError, match="once"):
-        prog.mesh(backend="eager", field_backend="eager")
+def test_unknown_mesher_raises() -> None:
+    """A mesher that does not exist is an error at every entry point, and backend= takes no mesher name."""
     shape = sphere(
         radius=torch.tensor([[0.6]], device=DEVICE),
         center=torch.zeros(1, 3, device=DEVICE),
     )
-    with pytest.warns(DeprecationWarning, match="mesher="):
-        mesh = shape.get_mesh((-1, -1, -1), (1, 1, 1), 16, backend="sparse-dmc")
-    assert mesh.backend == "sparse-dmc"
+    unknown = cast("Backend", "skimage")
+    with pytest.raises(ValueError, match="mesher must be one of"):
+        load().mesh(mesher=unknown, resolution=16)
+    with pytest.raises(ValueError, match="mesher must be one of"):
+        shape.get_mesh((-1, -1, -1), (1, 1, 1), 16, mesher=unknown)
+    with pytest.raises(ValueError, match="use one of"):
+        load().mesh(backend="sparse-dmc", resolution=16)
 
 
 @pytest.mark.cuda

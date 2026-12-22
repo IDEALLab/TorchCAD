@@ -1,8 +1,7 @@
 """Tests for the wing-facing VLM API: solve_wing_vlm + VLMResult + the
 CADProgram.visualize(vlm=...) overlay.
 
-The viz is built off-screen (no window); visual correctness is eyeballed via
-tests/interactive.py.
+The viz is built off-screen (no window).
 
 Run with: python -m pytest tests/aero/test_vlm_wing.py -v
 """
@@ -93,7 +92,8 @@ def test_program_visualize_vlm_overlay():
 
     yaml_path = (
         Path(__file__).parent.parent.parent
-        / "examples"
+        / "tests"
+        / "programs"
         / "aero"
         / "yaml"
         / "trapezoidal_cst_wing.yaml"

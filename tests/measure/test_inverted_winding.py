@@ -5,7 +5,7 @@
 measurement level (`CADProgram._local_part_moments_for`, via `_record`) is
 where "is this a valid solid" is checked: a signed volume <= 0 means
 inside-out (inverted / clockwise-wound) triangle orientation, and raises
-(USER DECISION: hard error).
+(a hard error).
 
 Also covers `mesh_summary()`'s prior self-inconsistency: an abs()-based
 positive `volume` alongside a signed, un-abs'd (and therefore sign-flipped)

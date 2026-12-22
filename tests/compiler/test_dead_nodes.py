@@ -72,7 +72,7 @@ def test_consts_at_first_use_keeps_values() -> None:
     "path",
     [
         FIXTURES / "stingray_uav.yaml",
-        Path(__file__).parents[2] / "examples/aero/yaml/bwb_cst.yaml",
+        Path(__file__).parents[2] / "tests/programs/aero/yaml/bwb_cst.yaml",
     ],
 )
 def test_fixture_templates(monkeypatch, path) -> None:

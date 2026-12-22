@@ -75,7 +75,7 @@ def test_exp_blend_labels() -> None:
 @pytest.mark.slow
 def test_stingray_meshes() -> None:
     """stingray_uav (blend_union kind exp, k 45) meshes without error."""
-    path = Path(__file__).parents[2] / "examples/aero/yaml/stingray_uav.yaml"
+    path = Path(__file__).parents[2] / "tests/programs/aero/yaml/stingray_uav.yaml"
     result = CADProgram.load_from_yaml(str(path)).feature_mesh(resolution=64)
     assert len(result["aircraft"].faces[0]) > 0
 
@@ -204,7 +204,9 @@ def test_loft_one_profile_has_caps() -> None:
 
 def test_plain_cst_wing_meshes() -> None:
     """A CST wing alone has no select or blend rows: the per-design row tables are empty."""
-    prog = CADProgram.load_from_yaml("examples/aero/yaml/trapezoidal_cst_wing.yaml")
+    prog = CADProgram.load_from_yaml(
+        "tests/programs/aero/yaml/trapezoidal_cst_wing.yaml"
+    )
     result = prog.feature_mesh(resolution=24)
     assert isinstance(result, FeatureMeshResult)
     assert result.faces[0].shape[0] > 0

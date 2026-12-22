@@ -991,7 +991,7 @@ def run_gui(
 
     # Per-file scene state. Bounds (for decorations + slice sampling) come from
     # the active YAML and are refreshed by switch_to; decorations are the origin
-    # planes + bounding box, ON by default to match interactive.py.
+    # planes + bounding box, ON by default.
     active: dict = {
         "xyz_min": None,
         "xyz_max": None,
@@ -1453,7 +1453,7 @@ def run_gui(
         _set_actor_pose(moving, np.eye(4))
         _apply_sequence_others()  # fix + fade the other steps
         # Persistent translucent ghosts at the path ends (t = 0 placed, t = 1),
-        # like the snapshots in render_path / interactive.py.
+        # like the snapshots in render_path.
         _add_ghost("path_start", 0.0, _MESH_COLOR, 0.3)
         _add_ghost("path_end", 1.0, _MESH_COLOR, 0.3)
         path_slider.blockSignals(True)

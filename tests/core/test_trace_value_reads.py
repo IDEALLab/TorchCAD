@@ -1,7 +1,7 @@
 """No Python reads of tensor values on the SDF path: revolve span, bezier warning, smooth k.
 
 Each place used to read a tensor value in Python (if-on-tensor, float(t)), which
-make_fx cannot trace. See notes/plan.md "Traceable value reads (Nov 2026)".
+make_fx cannot trace.
 """
 
 import warnings
@@ -202,7 +202,7 @@ def test_smooth_k_traces_as_input_and_has_gradient(op) -> None:
 
 def test_yaml_blend_union_batched_k() -> None:
     """A batched k param now loads (before: float() of a [2, 1] tensor failed)."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/blend_union.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/blend_union.yaml")
     points = _points(batch=1)
     batched = prog.with_params(k=torch.tensor([[10.0], [50.0]])).get_shape()(
         points.expand(2, -1, -1)

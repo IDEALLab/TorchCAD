@@ -1,23 +1,65 @@
 # Contributing
 
-## CUDA parity gate (compiler and octree mesher)
+Bug reports, questions and pull requests are welcome on [GitHub](https://github.com/IDEALLab/TorchCAD/issues).
+For a bug, please include the YAML program or a short script that shows it.
 
-CI runs on CPU only, so CUDA kernels are checked before a push with one GPU job on Euler:
+## Setup
 
-```bash
-scripts/gpu_check.sh          # tests HEAD (committed tree); on success writes .git/gpu-ok/<sha>
-```
-
-It runs, in a few minutes: the examples parity test on CUDA with `--compiler-strict` (no eager fallback, fields and
-gradients equal eager), templates = fused = eager for first and second order, `--incr-verify` on the incremental
-trace tests, and the octree CUDA pipeline and hybrid pipeline against the torch reference.
-
-Install the pre-push hook once per clone (worktrees share it):
+TorchCAD needs Python 3.11 or newer.
 
 ```bash
-ln -sf ../../scripts/hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+git clone https://github.com/IDEALLab/TorchCAD.git
+cd TorchCAD
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[all,dev]"
 ```
 
-`git push` then refuses commits without a stamp and prints the command to run; `git push --no-verify` skips the
-check. Off Euler (no `sbatch`) the hook only warns. Claude Code runs the same check before `git push` and
-`gh pr merge` (`.claude/settings.json`, `scripts/hooks/claude_pre_push.sh`).
+`dev` installs the test and documentation tools. `all` installs every optional feature.
+
+## Tests
+
+```bash
+pytest -m "not slow"        # what CI runs
+pytest                      # everything
+pytest -m cuda              # only the tests that need a CUDA GPU
+```
+
+CUDA tests are skipped on a machine without a GPU, and CI has none. If you change `torchcad/compiler/` or
+`torchcad/octree/`, please run them on a GPU and say so in the pull request.
+
+CI runs the compiler tests with two extra checks:
+
+```bash
+pytest -m "not slow" tests/compiler --incr-verify --compiler-strict
+```
+
+## Lint and format
+
+CI uses a fixed version of [ruff](https://docs.astral.sh/ruff/).
+
+```bash
+pip install ruff==0.17.6
+ruff check
+ruff format
+```
+
+## Documentation
+
+```bash
+zensical build --clean --config-file docs/zensical.toml
+```
+
+## Commits and pull requests
+
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), for example
+  `fix(loader): reject unknown keys`.
+- Keep a pull request to one topic, and add tests for new behavior.
+
+To add a primitive or an operation, follow the steps in [AGENTS.md](AGENTS.md). It also lists the coding style and the
+batching rules.
+
+## License
+
+TorchCAD is distributed under the LGPL-3.0-or-later and also offered under a commercial license, see
+[LICENSE](LICENSE). Please contact the maintainers before you start on a large contribution.

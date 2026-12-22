@@ -1,5 +1,5 @@
 """Device parity of the octree DC mesher: the torch reference on the CPU (eager field) vs the CUDA pipeline (eager
-field between the kernels, and the compiled field) on the six example fixtures.
+field between the kernels, and the compiled field) on the six programs below.
 
 The field values differ between devices and between the eager and the compiled field by a few ulps, so the meshes
 are not bit equal. Same tolerance class as the CUDA-vs-reference tests: the same cells, edges and quads (topology);
@@ -20,7 +20,7 @@ from torchcad.octree.reference import Extraction
 from torchcad.program import CADProgram
 
 pytestmark = pytest.mark.cuda
-EXAMPLES = Path(__file__).parents[2] / "examples"
+PROGRAMS = Path(__file__).parents[1] / "programs"
 FIXTURES = {
     "lidar_module": "core/yaml/lidar_module.yaml",
     "stingray_uav": "aero/yaml/stingray_uav.yaml",
@@ -81,7 +81,7 @@ def same_mesh(a: Extraction, b: Extraction, h: float) -> None:
 
 @pytest.mark.parametrize("name", list(FIXTURES))
 def test_cpu_reference_matches_cuda(name: str) -> None:
-    path = EXAMPLES / FIXTURES[name]
+    path = PROGRAMS / FIXTURES[name]
     cpu_prog = CADProgram.load_from_yaml(path, device="cpu")
     cuda_prog = CADProgram.load_from_yaml(path, device="cuda")
     cpu_field, names = eager_field(cpu_prog)

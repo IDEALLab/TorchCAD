@@ -15,8 +15,8 @@ from torchcad.program import CADProgram
 F64 = torch.float64
 BOUNDS = ([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0])
 
-# overlap-lab-3d-exact olab3d/exact_overlap.py (kkt5 term 2 slope + one curvature per field, 2026-11-26), float64 on
-# the Mac: value and the slope to body b's center. Made by the lab on the scenes of lab_scene().
+# Reference numbers from an independent prototype (float64, CPU) on the scenes of lab_scene(): value and the slope to
+# body b's center.
 LAB = {
     "point": (
         1.5259643254392268e-09,

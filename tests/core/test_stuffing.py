@@ -10,7 +10,7 @@ from torchcad import CADProgram, VolumeMeshResult
 from torchcad.stuffing import dihedral_angles, stuff
 
 BOUNDS = ((-1.3, -1.3, -1.3), (1.3, 1.3, 1.3))
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "core" / "yaml"
+EXAMPLES = Path(__file__).resolve().parents[2] / "tests" / "programs" / "core" / "yaml"
 
 
 def sphere(points: torch.Tensor) -> torch.Tensor:

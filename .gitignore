@@ -6,9 +6,6 @@ __pycache__/
 .claude/
 CLAUDE*.md
 
-# Aero demo outputs
-examples/aero/*.png
-
 # Fonts of the landing page that may not be redistributed (docs/fetch_fonts.py)
 docs/templates/landing/fonts/Switzer*
 

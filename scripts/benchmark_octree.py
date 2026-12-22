@@ -27,14 +27,14 @@ from torchcad.program import CADProgram
 
 ROOT = Path(__file__).parents[1]
 PROGRAMS = {  # name: (yaml, param to batch / differentiate, body for the gradient check)
-    "bwb_cst": (ROOT / "examples/aero/yaml/bwb_cst.yaml", None, "chassis"),
+    "bwb_cst": (ROOT / "tests/programs/aero/yaml/bwb_cst.yaml", None, "chassis"),
     "lidar": (
-        ROOT / "examples/core/yaml/lidar_module.yaml",
+        ROOT / "tests/programs/core/yaml/lidar_module.yaml",
         "housing_310_radius_top",
         "housing_310",
     ),
     "stingray": (
-        ROOT / "examples/aero/yaml/stingray_uav.yaml",
+        ROOT / "tests/programs/aero/yaml/stingray_uav.yaml",
         "wing_half_span",
         "aircraft",
     ),

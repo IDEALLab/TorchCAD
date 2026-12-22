@@ -8,7 +8,7 @@ import torch
 from torchcad.program import CADProgram
 
 ROOT = Path(__file__).resolve().parents[2]
-LIDAR = ROOT / "examples" / "core" / "yaml" / "lidar_module.yaml"
+LIDAR = ROOT / "tests" / "programs" / "core" / "yaml" / "lidar_module.yaml"
 ASSEMBLY = ROOT / "tests" / "core" / "fixtures" / "assembly_basic.yaml"
 
 

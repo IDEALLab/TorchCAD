@@ -8,8 +8,8 @@ from typer.testing import CliRunner
 from torchcad.cli import app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MASS_YAML = REPO_ROOT / "examples" / "core" / "yaml" / "mass_properties.yaml"
-NO_MASS_YAML = REPO_ROOT / "examples" / "core" / "yaml" / "box.yaml"
+MASS_YAML = REPO_ROOT / "tests" / "programs" / "core" / "yaml" / "mass_properties.yaml"
+NO_MASS_YAML = REPO_ROOT / "tests" / "programs" / "core" / "yaml" / "box.yaml"
 
 
 @pytest.fixture

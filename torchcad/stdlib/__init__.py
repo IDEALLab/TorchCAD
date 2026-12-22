@@ -53,8 +53,6 @@ from .primitives import (
     box_sharp,
     cable_path,
     circle,
-    formula2d,
-    formula3d,
     rectangle,
     rectangle_sharp,
     sphere,
@@ -75,9 +73,6 @@ __all__ = [
     "sphere",
     "box",
     "box_sharp",
-    # Formula Primitives
-    "formula3d",
-    "formula2d",
     # Bezier Primitives
     "bezier_halfplane",
     # Cable Primitives

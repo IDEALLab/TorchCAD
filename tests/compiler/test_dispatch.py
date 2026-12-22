@@ -264,13 +264,14 @@ def test_default_backend_per_device(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _batch_cases() -> list[tuple[str, CADProgram]]:
-    """Example and test-fixture programs as loaded, and with a [3, 1] param (local, or of an import)."""
-    from fixture_files import EXAMPLES
+    """Example and test programs as loaded, and with a [3, 1] param (local, or of an import)."""
+    from fixture_files import EXAMPLES, PROGRAMS
 
-    tests_dir = EXAMPLES.parent / "tests"
-    paths = sorted(EXAMPLES.rglob("*.yaml")) + sorted(
-        tests_dir.rglob("fixtures/*.yaml")
-    )
+    paths = [
+        *sorted(EXAMPLES.rglob("*.yaml")),
+        *sorted(PROGRAMS.rglob("*.yaml")),
+        *sorted(PROGRAMS.parent.rglob("fixtures/*.yaml")),
+    ]
     cases = []
     for path in paths:
         try:

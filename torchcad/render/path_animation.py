@@ -80,7 +80,7 @@ def render_path(
     *,
     resolution: int = 64,
     n_frames: int = DEFAULT_N_FRAMES,
-    mesher: Backend = "skimage",
+    mesher: Backend = "octree",
     show: bool = True,
     origin: bool = True,
     color: str = BODY_COLOR,
@@ -104,9 +104,9 @@ def render_path(
         path: LinearPath describing the motion.
         xyz_min: Mesh-extraction bounds minimum (covers shape at t = 0).
         xyz_max: Mesh-extraction bounds maximum (covers shape at t = 0).
-        resolution: Grid resolution for marching cubes (default: 64).
+        resolution: Grid resolution (default: 64).
         n_frames: Number of snapshots in [0, 1] (default: 8).
-        mesher: Mesher (default: 'skimage').
+        mesher: 'octree' (default) or 'sparse-dmc'.
         show: If True, display interactive window (default: True).
         origin: If True, draw origin reference planes (default: True).
         placed_color: Color of the t = 0 (placed) snapshot.

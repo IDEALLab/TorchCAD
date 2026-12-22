@@ -76,8 +76,15 @@ CST = {  # a CST wing: its section search runs in the points' float type
             "twist": "3.0 * eta",
         },
         "wing": {"type": "translate", "shape": "wing_shape", "offset": [0, 0, 0]},
+        "strut": {
+            "type": "extrude",
+            "shape": "airfoil",
+            "axis": "y",
+            "min": -0.3,
+            "max": 0.3,
+        },
     },
-    "output": "wing",
+    "output": ["wing", "strut"],
 }
 
 FACES = [  # (config, face reference): one per face kind and node kind
@@ -88,11 +95,10 @@ FACES = [  # (config, face reference): one per face kind and node kind
     ("axial_zoo", "torus_ring"),  # revolve of a circle
     ("freeform", "ball_shape"),  # sphere
     ("freeform", "pod_shape/pod_bottom"),  # Bezier surface
-    ("freeform", "blob_shape"),  # formula3d
-    ("freeform", "prism_shape/prism_profile"),  # extruded formula2d
     ("blend", "lower/top"),  # below a blend node
     ("blend", "joined"),  # the blend strip
     ("cst", "wing_shape/upper"),  # CST wing skin, freeform
+    ("cst", "strut/airfoil/upper"),  # extruded airfoil edge, freeform
 ]
 
 

@@ -71,11 +71,9 @@ FACE_TYPES = {
     "circle": "round",
     # freeform: no plane, no axis. The whole surface of the primitive is the face (CST: named faces, MAX_KINDS).
     "sphere": "freeform",
-    "formula3d": "freeform",
     "neural3d": "freeform",
     "bezier_surface": "freeform",
     # free: a 2D edge that is neither straight nor a circle. Extruded: freeform. Revolved: axial.
-    "formula2d": "free",
     "neural2d": "free",
     "bezier_halfplane": "free",
 }

@@ -424,7 +424,7 @@ def render_mesh_result(
     Example:
         >>> from torchcad import CADProgram
         >>> prog = CADProgram.load_from_yaml("sphere.yaml")
-        >>> mesh = prog.mesh(mesher='skimage')
+        >>> mesh = prog.mesh()
         >>> render_mesh_result(mesh)
     """
     import numpy as np
@@ -523,7 +523,6 @@ def render_shape(
     show: bool = True,
     color: str = "lightgrey",
     origin: bool = True,
-    backend: "Backend | None" = None,
 ):
     """
     Extract mesh from a Shape and render it.
@@ -534,12 +533,11 @@ def render_shape(
         shape: Shape object to render
         xyz_min: Bounding box minimum corner (x, y, z)
         xyz_max: Bounding box maximum corner (x, y, z)
-        resolution: Grid resolution for marching cubes (default: 64)
-        mesher: 'skimage' or 'sparse-dmc' (default: 'skimage')
+        resolution: Grid resolution (default: 64)
+        mesher: 'octree' (default) or 'sparse-dmc'
         show: If True, display interactive window
         color: Mesh color (default: 'lightgrey')
         origin: If True, show origin reference planes (default: True)
-        backend: Deprecated name of mesher.
 
     Returns:
         PyVista plotter object
@@ -547,12 +545,9 @@ def render_shape(
     Example:
         >>> from torchcad.stdlib import sphere
         >>> s = sphere(radius=1.0)
-        >>> render_shape(s, (-2,-2,-2), (2,2,2), mesher='skimage')
+        >>> render_shape(s, (-2,-2,-2), (2,2,2))
     """
-    from torchcad.mesh import renamed_mesher_args
-
-    mesher, _ = renamed_mesher_args("render_shape", mesher, backend, field=False)
-    result = shape.get_mesh(xyz_min, xyz_max, resolution, mesher=mesher or "skimage")
+    result = shape.get_mesh(xyz_min, xyz_max, resolution, mesher=mesher)
     verts, faces = result  # Unpack MeshResult
     return render_mesh(verts, faces, show=show, color=color, origin=origin)
 

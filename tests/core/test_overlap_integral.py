@@ -1,7 +1,6 @@
 """Tests for sdf_overlap_integral() — unified keep-out / overlap metric.
 
-Maps to notes/unified_overlap_chomp_plan.md §4. Each test asserts at least one
-of: correctness vs analytic oracle, no NaN/Inf (fwd+bwd), monotonicity,
+Each test asserts at least one of: correctness vs analytic oracle, no NaN/Inf (fwd+bwd), monotonicity,
 compact support (clear -> exactly 0), certificate never under-reports.
 """
 
@@ -341,7 +340,7 @@ class TestDifferentiability:
         assert g.abs().sum() > 0
 
     def test_deep_penetration_finite(self):
-        """Deep overlap: fwd + bwd finite (no saturation->nan, diary 2026-06-22)."""
+        """Deep overlap: fwd + bwd finite (no saturation->nan)."""
         c = torch.tensor([[0.0, 0.0, 0.0]], dtype=torch.float64, requires_grad=True)
         sa = _box([2.0, 2.0, 2.0], [0.0, 0.0, 0.0])
         sb = box(size=torch.tensor([[1.0, 1.0, 1.0]], dtype=torch.float64), center=c)

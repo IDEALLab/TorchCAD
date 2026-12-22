@@ -26,11 +26,11 @@ from torchcad.measure.rasterize import rasterize_2d
 
 
 def _load_sphere():
-    return CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    return CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
 
 def _load_multi_body():
-    return CADProgram.load_from_yaml("examples/core/yaml/multi_body_three.yaml")
+    return CADProgram.load_from_yaml("tests/programs/core/yaml/multi_body_three.yaml")
 
 
 # ---------------------------------------------------------------------------

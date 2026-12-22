@@ -68,6 +68,7 @@ def missing(ops: Counter, planned: bool) -> dict[str, int]:
 def main() -> None:
     yamls = sorted(
         set((ROOT / "examples").rglob("*.yaml"))
+        | set((ROOT / "tests/programs").rglob("*.yaml"))
         | set((ROOT / "tests/compiler/fixtures").rglob("*.yaml"))
     )
     by_type: dict[str, dict] = defaultdict(

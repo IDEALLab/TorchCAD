@@ -18,7 +18,8 @@ diagnostics, repeat until done.
 The full YAML schema (every primitive and operation) lives in
 `docs/content/shapes.md`. Read it before writing non-trivial YAML.
 For mass/CG/inertia (`density:`/`material:`/`mass_properties:`), see
-`docs/content/mass_properties.md`.
+`docs/content/mass_properties.md`. For assembly constraints between named faces
+and interference between bodies (`constraints:`), see `docs/content/constraints.md`.
 
 ## CLI
 
@@ -31,14 +32,29 @@ torchcad import <mesh-or-step>      # bake STEP/STL/OBJ -> sparse SDF asset (.sa
 `torchcad import` produces a `.safetensors` asset and prints a paste-ready
 `imported_sdf_lookup` node. Use `-q fine` for higher precision; the source must
 be a single watertight solid. See `docs/content/shapes.md` →
-"Imported SDF Primitives". Needs `pip install -e '.[import]'`.
+"Imported SDF Primitives". Needs `pip install "torchcad[import]"`.
 
 Flags on `snapshot`:
 - `-r, --resolution N` — override `bounds.resolution` (lower = faster).
-- `-b, --backend {skimage,sparse-dmc}` — mesher (default skimage).
+- `-s, --spacing X` — cell size in model units, instead of `--resolution`.
+- `--mesher {octree,sparse-dmc}` — mesher (default octree).
 - `--width N --height N` — surface-view PNG size (default 800x600).
 - `--outlines` — black silhouette + crease lines on the views (default off).
   Python: `outlines=True` on `save_mesh_image` / `visualize`.
+
+## Python checks
+
+```python
+from torchcad import CADProgram
+
+prog = CADProgram.load_from_yaml("part.yaml")
+prog.evaluate_constraints()      # residuals of the face constraints
+prog.evaluate_interferences()    # overlap and clearance of the interference constraints
+mesh = prog.feature_mesh()       # sharp edges, labels by face name
+mesh.labels[0].face_names        # e.g. bracket/plate/top
+```
+
+Use the face names to select faces and edges. See `docs/content/feature_meshing.md`.
 
 ## Snapshot output
 

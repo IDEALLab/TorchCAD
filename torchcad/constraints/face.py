@@ -192,8 +192,8 @@ def face(prog: CADProgram, path: str) -> Face:
     if kind is None:
         raise ValueError(
             f"{path!r} is not a face. Faces: a box's /right, /left, /back, /front, /top, /bottom, an extrude's /start, "
-            "/end, a circle node under an extrude (its side), a sphere, formula3d, neural3d, bezier_surface or CST "
-            "wing node (its whole surface), a formula2d, neural2d, bezier_halfplane or CST airfoil node under an "
+            "/end, a circle node under an extrude (its side), a sphere, neural3d, bezier_surface or CST "
+            "wing node (its whole surface), a neural2d, bezier_halfplane or CST airfoil node under an "
             "extrude (its side)."
         )
     sign = 1.0

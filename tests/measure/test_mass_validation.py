@@ -3,7 +3,7 @@
 (a) density/material combined with mass_properties: on one node -> ValueError,
     both at YAML load/validate time (loader._validate_mass_metadata) and as a
     Python-API/resolve-path safety net (CADProgram.mass_properties()).
-(b) Double-count guard (USER DECISION: hard error) -- a massive node whose
+(b) Double-count guard (hard error) -- a massive node whose
     config subtree (its `shape`/`shapes` refs, recursively, including `ns.x`
     refs into imports) contains another massive node.
 

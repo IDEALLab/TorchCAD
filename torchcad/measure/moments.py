@@ -92,8 +92,6 @@ pass + segment (``index_add``) reduction, instead of a Python loop calling
 meshing >1 uncached part at ``batch_size == 1`` (the common assembly case);
 larger program batch sizes fall back to the simpler ``mesh_moments_list``
 Python loop (still correct, just not fused -- see its docstring).
-
-See ``notes/mass_properties_plan.md`` for the full design and formulas.
 """
 
 from __future__ import annotations
@@ -169,9 +167,7 @@ class Moments:
 
         Parallel-axis identity (derived from ``S = ∫(x-ref)(x-ref)ᵀdV`` by
         substituting ``x - ref = (x - old_ref) + (old_ref - new_ref)`` and
-        expanding — see ``notes/mass_properties_plan.md`` Progress for the
-        full derivation and its numerical verification against the raw
-        origin-based formula)::
+        expanding)::
 
             d = ref - new_ref
             m = cg - ref

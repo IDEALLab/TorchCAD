@@ -360,7 +360,7 @@ def check_shape_def_neural3d(shape_def: dict[str, Any]) -> None:
 
 @loadable_shape(
     check_shape_def=check_shape_def_neural3d,
-    # Skip validation (dynamic params or not graph-supported):
+    # Skip validation (dynamic params):
     skip_validation=True,
     inject=("batch_size", "yaml_dir", "device"),
 )
@@ -515,7 +515,7 @@ def check_shape_def_neural2d(shape_def: dict[str, Any]) -> None:
 
 @loadable_shape(
     check_shape_def=check_shape_def_neural2d,
-    # Skip validation (dynamic params or not graph-supported):
+    # Skip validation (dynamic params):
     skip_validation=True,
     inject=("batch_size", "yaml_dir", "device"),
 )

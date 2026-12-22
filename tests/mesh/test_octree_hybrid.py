@@ -15,8 +15,8 @@ from torchcad.program import CADProgram
 
 pytestmark = pytest.mark.cuda
 ROOT = Path(__file__).parents[2]
-MULTI = ROOT / "examples" / "core" / "yaml" / "multi_body_three.yaml"
-LIDAR = ROOT / "examples" / "core" / "yaml" / "lidar_module.yaml"
+MULTI = ROOT / "tests" / "programs" / "core" / "yaml" / "multi_body_three.yaml"
+LIDAR = ROOT / "tests" / "programs" / "core" / "yaml" / "lidar_module.yaml"
 CUDA = torch.device("cuda")
 
 

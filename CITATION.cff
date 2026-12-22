@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use TorchCAD in your work, please cite the paper below."
+type: software
+title: "TorchCAD: A Differentiable Implicit Geometry Kernel"
+version: 0.1.0
+license: LGPL-3.0-or-later
+repository-code: "https://github.com/IDEALLab/TorchCAD"
+url: "https://torchcad.ideal.ethz.ch/"
+authors:
+  - given-names: Tim
+    family-names: Aebersold
+  - given-names: Gerhard
+    family-names: Bräunlich
+  - given-names: Mark
+    family-names: Fuge
+preferred-citation:
+  type: article
+  title: "TorchCAD: A Differentiable Implicit Geometry Kernel"
+  authors:
+    - given-names: Tim
+      family-names: Aebersold
+    - given-names: Gerhard
+      family-names: Bräunlich
+    - given-names: Mark
+      family-names: Fuge
+  year: 2026
+  # PLACEHOLDER: replace XXXX.XXXXX with the arXiv id once the preprint is online
+  journal: "arXiv preprint arXiv:XXXX.XXXXX"

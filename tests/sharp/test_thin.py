@@ -13,7 +13,9 @@ from torchcad.program import CADProgram
 
 from .test_extract import blended, two_boxes_cut
 
-WING = Path(__file__).parents[2] / "examples" / "aero" / "yaml" / "cst_wing.yaml"
+WING = (
+    Path(__file__).parents[2] / "tests" / "programs" / "aero" / "yaml" / "cst_wing.yaml"
+)
 
 
 def thin_warnings(make_mesh: Callable[[], Any]) -> tuple[list[str], Any]:

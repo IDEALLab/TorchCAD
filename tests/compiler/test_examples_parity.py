@@ -1,6 +1,6 @@
-"""Sync guard: every example program compiles with no eager fallback, and matches eager TorchCAD.
+"""Sync guard: every shared test program and shipped example compiles with no eager fallback, and matches eager TorchCAD.
 
-For each examples/**/*.yaml program with a bounds box, on CUDA (the only compiled backend):
+For each program in tests/programs/** and examples/** with a bounds box, on CUDA (the only compiled backend):
 - prog(points, backend="compiled") gives no fallback warning ("torchcad.compiler: ... eager TorchCAD");
 - the field of every body and the gradients of a weighted sum of the fields to the points and to every
   numeric param match prog(points, backend="eager").
@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 import torch
+from fixture_files import EXAMPLES, PROGRAMS
 from oracle import default_dtype
 from torch import Tensor
 
@@ -30,8 +31,7 @@ from torchcad.compiler import dispatch
 from torchcad.compiler.program import numeric_params
 from torchcad.program import CADProgram
 
-EXAMPLES = Path(__file__).parents[2] / "examples"
-YAMLS = sorted(EXAMPLES.rglob("*.yaml"))
+YAMLS = sorted(PROGRAMS.rglob("*.yaml")) + sorted(EXAMPLES.rglob("*.yaml"))
 DEVICES = ("cuda",)
 N_POINTS = {"cuda": 4096}
 TOL = {"field": 1e-5, "grad": 1e-4}
@@ -39,7 +39,7 @@ NO_ITEM = "data-dependent value read (aten._local_scalar_dense, a .item() in the
 NO_EMPTY = (
     "no lowering rule for aten.empty.memory_format (neural / imported SDF network)"
 )
-# example path relative to examples/ -> reason (every device), or "<device>:<path>" -> reason (that device only)
+# program path relative to tests/programs/ -> reason (every device), or "<device>:<path>" -> reason (that device only)
 XFAIL: dict[str, str] = {
     "aero/yaml/bwb_eta_wing.yaml": NO_ITEM,
     "aero/yaml/transport_bwb_eta_wing.yaml": NO_ITEM,
@@ -48,9 +48,8 @@ XFAIL: dict[str, str] = {
     "core/yaml/assembly_demo.yaml": NO_EMPTY
     + ": imports neural2d_airfoil/loft_swept_wing.yaml",
     **{
-        f"{device}:core/{name}/{name}.yaml": NO_EMPTY
+        f"{device}:core/imported_sphere/imported_sphere.yaml": NO_EMPTY
         for device in DEVICES
-        for name in ("imported_flange", "imported_sphere", "imported_ventilator")
     },
 }
 # bezier_surface in fp32 on CUDA: at a few points where the surface solve has not converged, eager (cuBLAS bmm,
@@ -75,7 +74,8 @@ MISSING = (FileNotFoundError, ImportError)
 
 
 def _param(path: Path, device: str) -> object:
-    rel = path.relative_to(EXAMPLES).as_posix()
+    shared = path.is_relative_to(PROGRAMS)
+    rel = path.relative_to(PROGRAMS if shared else EXAMPLES.parent).as_posix()
     marks = [pytest.mark.cuda] if device == "cuda" else []
     reason = XFAIL.get(f"{device}:{rel}", XFAIL.get(rel))
     if reason is not None:

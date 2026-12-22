@@ -206,7 +206,7 @@ def test_marching_cubes_reconstructs_sphere(sphere):
         xyz_min=(-1.3, -1.3, -1.3),
         xyz_max=(1.3, 1.3, 1.3),
         resolution=64,
-        mesher="skimage",
+        mesher="octree",
     )
     verts = result.vertices[0]
     assert verts.shape[0] > 100

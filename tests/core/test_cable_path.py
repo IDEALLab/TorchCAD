@@ -22,7 +22,7 @@ from torchcad.loader import load_yaml, validate_shapes
 from torchcad.measure import hermite_curvature, min_bend_radius
 from torchcad.stdlib import cable_path
 
-CABLE_YAML = "examples/core/yaml/cable_path.yaml"
+CABLE_YAML = "tests/programs/core/yaml/cable_path.yaml"
 
 
 def _circular_arc(radius: float, num_knots: int, arc: float = math.pi):

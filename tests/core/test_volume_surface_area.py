@@ -2,10 +2,10 @@
 Tests for volume and surface area computation.
 
 Volume computation:
-- Supports skimage and sparse-dmc backends (surface mesh divergence theorem)
+- Divergence theorem on the surface mesh
 
 Surface area computation:
-- Supports skimage and sparse-dmc backends
+- Sum of the triangle areas
 """
 
 import os
@@ -29,12 +29,12 @@ from torchcad import CADProgram
 
 
 @pytest.mark.slow
-def test_sphere_volume_skimage():
-    """Test sphere volume with skimage backend against analytical formula: V = (4/3)πr³"""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+def test_sphere_volume():
+    """Test sphere volume against analytical formula: V = (4/3)πr³"""
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Sphere with r=1: V = 4.189
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
     volume = prog.compute_volume(mesh)
 
     expected = torch.tensor((4 / 3) * torch.pi * (1.0**3))
@@ -46,10 +46,10 @@ def test_sphere_volume_skimage():
 @pytest.mark.slow
 def test_sphere_surface_area():
     """Test sphere surface area against analytical formula: A = 4πr²"""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Sphere with r=1: A = 12.566
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
     area = prog.compute_surface_area(mesh)
 
     expected = torch.tensor(4 * torch.pi * (1.0**2))
@@ -57,12 +57,12 @@ def test_sphere_surface_area():
 
 
 @pytest.mark.slow
-def test_box_volume_skimage():
-    """Test box volume with skimage backend against analytical formula: V = w*h*d"""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
+def test_box_volume():
+    """Test box volume against analytical formula: V = w*h*d"""
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
 
     # Box with size [2, 2, 2]: V = 8
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
     volume = prog.compute_volume(mesh)
 
     expected = torch.tensor(8.0)
@@ -74,10 +74,10 @@ def test_box_volume_skimage():
 @pytest.mark.slow
 def test_box_surface_area():
     """Test box surface area against analytical formula: A = 2(wh + wd + hd)"""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
 
     # Box with size [2, 2, 2]: A = 24
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
     area = prog.compute_surface_area(mesh)
 
     expected = torch.tensor(24.0)
@@ -92,9 +92,9 @@ def test_box_surface_area():
 @pytest.mark.slow
 def test_multi_body_surface_area():
     """Test surface area computation for multi-body assemblies."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box_and_sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box_and_sphere.yaml")
 
-    meshes = prog.mesh(mesher="skimage")
+    meshes = prog.mesh(mesher="octree")
     areas = prog.compute_surface_area(meshes)
 
     assert isinstance(areas, dict)
@@ -112,15 +112,15 @@ def test_multi_body_surface_area():
 
 
 @pytest.mark.slow
-def test_batched_volume_skimage():
-    """Test volume computation with batched parameters using skimage."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+def test_batched_volume():
+    """Test volume computation with batched parameters."""
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # 5 spheres with different radii (all fit within bounds [-2, 2])
     radii = torch.tensor([0.5, 0.8, 1.1, 1.4, 1.7]).unsqueeze(1)  # [5, 1]
     prog_batch = prog.with_params(radius=radii)
 
-    meshes = prog_batch.mesh(mesher="skimage")
+    meshes = prog_batch.mesh(mesher="octree")
     volumes = prog_batch.compute_volume(meshes)
 
     # Should return tensor with shape [5]
@@ -138,13 +138,13 @@ def test_batched_volume_skimage():
 @pytest.mark.slow
 def test_batched_surface_area():
     """Test surface area computation with batched parameters."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # 5 spheres with different radii (all fit within bounds [-2, 2])
     radii = torch.tensor([0.5, 0.8, 1.1, 1.4, 1.7]).unsqueeze(1)  # [5, 1]
     prog_batch = prog.with_params(radius=radii)
 
-    meshes = prog_batch.mesh(mesher="skimage")
+    meshes = prog_batch.mesh(mesher="octree")
     areas = prog_batch.compute_surface_area(meshes)
 
     assert isinstance(areas, torch.Tensor)
@@ -162,9 +162,9 @@ def test_batched_surface_area():
 @pytest.mark.slow
 def test_error_2d_shape_volume():
     """Test that computing volume for 2D shapes raises clear error."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/circle.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/circle.yaml")
 
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     with pytest.raises(ValueError, match="Cannot compute volume for 2D shape"):
         prog.compute_volume(mesh)
@@ -173,9 +173,9 @@ def test_error_2d_shape_volume():
 @pytest.mark.slow
 def test_error_2d_shape_surface_area():
     """Test that computing surface area for 2D shapes raises clear error."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/circle.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/circle.yaml")
 
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     with pytest.raises(ValueError, match="Cannot compute surface area for 2D shape"):
         prog.compute_surface_area(mesh)
@@ -189,9 +189,9 @@ def test_error_2d_shape_surface_area():
 @pytest.mark.slow
 def test_surface_area_differentiability():
     """Test that surface area computation is differentiable w.r.t. mesh vertices."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     # Enable gradients on vertices
     mesh.vertices[0].requires_grad_(True)

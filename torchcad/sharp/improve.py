@@ -51,7 +51,7 @@ def improve(mesh: Mesh, field: Field, config: Config) -> Mesh:
     """
     mesh = refine(mesh, field, config)
     mesh = relax(mesh, field, config)
-    # untangle is deterministic: a round whose collapse changed nothing reuses the last result (Euler M5b timing:
+    # untangle is deterministic: a round whose collapse changed nothing reuses the last result (timing:
     # -320 ms on cst_wing@64, -140 ms on fin_plate@64 on a 4090)
     last = None  # the input and output of the last untangle
     for _ in range(config.finish_rounds):

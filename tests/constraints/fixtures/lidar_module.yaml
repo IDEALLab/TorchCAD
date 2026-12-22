@@ -53,7 +53,7 @@
 # (lens index, laser tilts, laser half-angle) are therefore referenced with a
 # zero weight ("+ 0 * $name") in a placement expression. They have no
 # geometric effect. The ray tracer reads them from this params block.
-# Simplification (user decision): laser boxes and detector pads are
+# Simplification: laser boxes and detector pads are
 # axis-aligned (tilt not modeled; laser boxes turn only by their tolerances). v4: the block +x face is the concave
 # focal-surface cylinder (690/638), pads still axis-aligned boxes.
 

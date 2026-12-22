@@ -1,4 +1,4 @@
-"""cst_airfoil_2d (examples/aero/yaml/cst_airfoil_2d.yaml) vs eager TorchCAD, unrolled and rolled.
+"""cst_airfoil_2d (tests/programs/aero/yaml/cst_airfoil_2d.yaml) vs eager TorchCAD, unrolled and rolled.
 
 Rolled: the k argmin seed passes of each surface become loops (loop_detect) and the two 5-step Newton
 solves become iterate loops (iterate_detect). Newton runs under no_grad in eager and its

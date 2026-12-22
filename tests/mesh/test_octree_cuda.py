@@ -15,8 +15,8 @@ from torchcad.program import CADProgram
 
 pytestmark = pytest.mark.cuda
 ROOT = Path(__file__).parents[2]
-MULTI = ROOT / "examples" / "core" / "yaml" / "multi_body_three.yaml"
-LIDAR = ROOT / "examples" / "core" / "yaml" / "lidar_module.yaml"
+MULTI = ROOT / "tests" / "programs" / "core" / "yaml" / "multi_body_three.yaml"
+LIDAR = ROOT / "tests" / "programs" / "core" / "yaml" / "lidar_module.yaml"
 
 
 def program(path: Path, batched: bool) -> CADProgram:
@@ -156,8 +156,8 @@ def max_dihedral(vertices: torch.Tensor, faces: torch.Tensor) -> float:
     return float(torch.rad2deg(torch.arccos(cos)).max())
 
 
-REVOLVE = ROOT / "examples" / "core" / "yaml" / "revolve_complex.yaml"
-STINGRAY = ROOT / "examples" / "aero" / "yaml" / "stingray_uav.yaml"
+REVOLVE = ROOT / "tests" / "programs" / "core" / "yaml" / "revolve_complex.yaml"
+STINGRAY = ROOT / "tests" / "programs" / "aero" / "yaml" / "stingray_uav.yaml"
 
 
 def window(

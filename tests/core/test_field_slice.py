@@ -162,7 +162,7 @@ class TestVisualizeIntegration:
     def _load_sphere(self):
         from torchcad import CADProgram
 
-        return CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        return CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     @patch("torchcad.render.pyvista._create_plotter")
     def test_single_field_slice(self, mock_create):
@@ -211,7 +211,7 @@ class TestFieldSliceBoundsValidation:
         from torchcad import CADProgram
 
         # sphere.yaml has bounds x=[-2, 2], y=[-2, 2], z=[-2, 2]
-        return CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        return CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     @patch("torchcad.render.pyvista._create_plotter")
     def test_extents_within_bounds_ok(self, mock_create):

@@ -25,14 +25,16 @@ from torchcad.gui.mesher import (
 
 YAML = (
     Path(__file__).resolve().parents[2]
-    / "examples"
+    / "tests"
+    / "programs"
     / "core"
     / "yaml"
     / "blend_union.yaml"
 )
 NEURAL_YAML = (
     Path(__file__).resolve().parents[2]
-    / "examples"
+    / "tests"
+    / "programs"
     / "core"
     / "neural3d_sphere"
     / "neural_sphere.yaml"
@@ -63,7 +65,7 @@ def test_neural_shape_meshes_with_autograd() -> None:
     # Regression: meshing must run with autograd enabled. A neural shape's build
     # probe needs gradients to flow, so wrapping prog.mesh() in torch.no_grad()
     # makes it fail ("Model blocks gradient computation"). sparse-dmc needs grad
-    # too. tests/interactive.py meshes these the same way (no no_grad).
+    # too.
     bodies = build_and_mesh(NEURAL_YAML, resolution=32, overrides={})
     assert _bodies_nonempty(bodies)
 

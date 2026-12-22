@@ -5,7 +5,7 @@ A constraint names faces (face references, see face.resolve), maybe a target, an
     residual(prog) -> Residual        prog with the params as they are now
 
 Equalities should be 0 and inequalities should be <= 0. Each type's docstring gives its row layout,
-which is a public contract (docs/content/constraint_decisions.md).
+which is a public contract (docs/content/constraints.md).
 """
 
 from dataclasses import dataclass
@@ -384,7 +384,7 @@ class Tangent:
                           inequalities [at_contact]
 
     gap: the signed gap (pair.signed_gap): 0 touches, < 0 overlaps. n: the faces' unit normals at its points. Two flat
-    faces: use Touch. Why these rows: constraint_decisions.md (Tangent).
+    faces: use Touch.
     """
 
     face_a: str
@@ -496,7 +496,7 @@ class Seat:
     inequalities  [exists] for each pair
 
     edge gap: line_contact_gap. corner gap: plane_gap (lowest). turn about n: turn_about from -n_wall to n_face about
-    the primary wall's normal n. Why not three Touches: constraint_decisions.md (Seat).
+    the primary wall's normal n.
     """
 
     walls: tuple
@@ -560,8 +560,8 @@ DIRECTED = (
 KIND_HINT = {
     "flat": "a box face, an extrude cap (start, end), an extruded rectangle edge, a revolve's annulus",
     "axial": "a circle under an extrude (its side), a revolve's cylinders, cones and tori",
-    "freeform": "a sphere, formula3d, neural3d, bezier_surface or CST wing (its whole surface), the side of an "
-    "extruded formula2d, neural2d, bezier_halfplane or CST airfoil",
+    "freeform": "a sphere, neural3d, bezier_surface or CST wing (its whole surface), the side of an "
+    "extruded neural2d, bezier_halfplane or CST airfoil",
 }
 
 

@@ -9,7 +9,7 @@
 
 `prog.evaluate_constraints()` returns one Residual per declared constraint, in YAML order, with the graph to every
 param. What to optimize, and how, is up to the caller (no solver here). The types, their keys and their row layout
-are in docs/content/constraint_decisions.md ("YAML API"). Everything in the submodules is private.
+are in docs/content/constraints.md. Everything in the submodules is private.
 """
 
 from dataclasses import dataclass, field

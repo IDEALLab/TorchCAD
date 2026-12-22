@@ -26,7 +26,7 @@ err_console = Console(stderr=True)
 
 
 class MeshBackend(str, Enum):
-    skimage = "skimage"
+    octree = "octree"
     sparse_dmc = "sparse-dmc"
 
 
@@ -142,9 +142,8 @@ def measure_mass_properties(
         MeshBackend,
         typer.Option(
             "--mesher",
-            "--backend",
             "-b",
-            help="Mesher for parts that need meshing (--backend: old name).",
+            help="Mesher for parts that need meshing.",
         ),
     ] = MeshBackend.sparse_dmc,
 ) -> None:
@@ -279,11 +278,10 @@ def snapshot(
         MeshBackend,
         typer.Option(
             "--mesher",
-            "--backend",
             "-b",
-            help="Mesher (--backend: old name).",
+            help="Mesher.",
         ),
-    ] = MeshBackend.skimage,
+    ] = MeshBackend.octree,
     width: Annotated[int, typer.Option("--width", help="Image width in pixels.")] = 800,
     height: Annotated[
         int, typer.Option("--height", help="Image height in pixels.")
@@ -431,7 +429,7 @@ def volume_mesh(
     except ImportError as exc:
         _fail(
             "volume-mesh",
-            ImportError(f"{exc}. Install pyvista: pip install -e '.[meshing]'"),
+            ImportError(f"{exc}. Install pyvista: pip install 'torchcad\\[meshing]'"),
         )
 
     try:
@@ -566,7 +564,7 @@ def gui() -> None:
     dock (rooted at the current directory) to load it. Watches the active file
     and re-meshes on every edit: an optional cheap preview first, then the final
     mesh. Parameter sliders re-mesh live. Requires the ``gui`` optional
-    dependencies: ``pip install -e '.\\[gui]'``.
+    dependencies: ``pip install "torchcad\\[gui]"``.
     """
     from torchcad.gui import run_gui
 
@@ -575,7 +573,7 @@ def gui() -> None:
     except ImportError as exc:
         err_console.print(
             "[red]gui failed:[/red] missing optional dependencies. "
-            "Install them with: [bold]pip install -e '.\\[gui]'[/bold] "
+            "Install them with: [bold]pip install 'torchcad\\[gui]'[/bold] "
             "(pyvista, pyvistaqt, PySide6, watchdog)."
         )
         raise typer.Exit(code=1) from exc
@@ -623,11 +621,10 @@ def visualize_path(
         MeshBackend,
         typer.Option(
             "--mesher",
-            "--backend",
             "-b",
-            help="Mesher (--backend: old name).",
+            help="Mesher.",
         ),
-    ] = MeshBackend.skimage,
+    ] = MeshBackend.octree,
     show: Annotated[
         bool,
         typer.Option(

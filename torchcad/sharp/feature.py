@@ -12,6 +12,7 @@ from torch import Tensor
 
 from torchcad.mesh import MeshResult, grid_resolution_and_spacing
 from torchcad.program import CADProgram
+from torchcad.shape_velocity import attach_shape_velocity, inward_normals
 from torchcad.sharp.build import build
 from torchcad.sharp.config import Config
 from torchcad.sharp.extract import Extraction, Solved, extract
@@ -205,6 +206,41 @@ def split_labels(
     return out
 
 
+def attach_velocity(
+    prog: CADProgram,
+    body: str | None,
+    vertices: list[Tensor],
+    triangles: list[Tensor],
+    cell: float,
+) -> list[Tensor]:
+    """The vertices of one body's designs with grad = shape velocity (shape_velocity.attach_shape_velocity).
+
+    Each triangle lies on one face (the mesh is split at the sharp edges), so its facet condition reads that face:
+    a face node moves with its face, an edge node with both faces, a corner node with all three.
+
+    Args:
+        prog: The program as the caller gave it (params may carry grad).
+        body: The body (None for a single-body program).
+        vertices: Per design its nodes (V, 3) without grad.
+        triangles: Per design its triangles (T, 3).
+        cell: DMC cell size, sets the inside offset of the facet queries.
+
+    Returns:
+        Per design its nodes: values unchanged, with grad when grad is enabled and a param carries grad.
+    """
+    params = [v for v in prog.params.values() if isinstance(v, Tensor)]
+    if not torch.is_grad_enabled() or not any(p.requires_grad for p in params):
+        return vertices
+    cast = {
+        name: value.to(torch.float64)
+        for name, value in prog.params.items()
+        if isinstance(value, Tensor) and value.is_floating_point()
+    }
+    shape = prog.with_params(**cast).get_shape(body)
+    inward = [inward_normals(v, t) for v, t in zip(vertices, triangles)]
+    return attach_shape_velocity(shape, vertices, triangles, inward, cell)
+
+
 def feature_meshes(
     prog: CADProgram,
     bodies: list[str | None],
@@ -226,8 +262,10 @@ def feature_meshes(
             (the GUI shows its DMC mesh as a preview); None extracts here.
 
     Returns:
-        Body -> its result: one mesh and labels per design, float64 vertices.
+        Body -> its result: one mesh and labels per design, float64 vertices. With grad enabled and params that
+        carry grad, the vertices carry the shape velocity (see `attach_velocity`).
     """
+    source = prog
     prog = with_float_params(prog, torch.float64)
     with torch.inference_mode(False):  # the solves use autograd
         if ext is None:
@@ -241,15 +279,18 @@ def feature_meshes(
         prog, slots, mesh.points, labels, ext.edge_points
     )
     parts = split_labels(mesh, labels, slots)
-    grid_res, _ = grid_resolution_and_spacing(
+    grid_res, cell = grid_resolution_and_spacing(
         prog.xyz_min, prog.xyz_max, resolution, spacing
     )
     out = {}
     for k, body in enumerate(slots.bodies):
         mine = [parts[s] for s, (b, _) in enumerate(slots.pairs) if b == k]
+        vertices = [points for points, _ in mine]
+        triangles = [one.tri for _, one in mine]
+        vertices = attach_velocity(source, body, vertices, triangles, cell)
         out[body] = FeatureMeshResult(
-            vertices=[points for points, _ in mine],
-            faces=[one.tri for _, one in mine],
+            vertices=vertices,
+            faces=triangles,
             batch_size=len(mine),
             backend="sharp",
             xyz_min=prog.xyz_min,

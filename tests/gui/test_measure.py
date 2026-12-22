@@ -23,9 +23,9 @@ from torchcad.measure.mass_report import MassReport
 from torchcad.measure.moments import Moments
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MASS_YAML = REPO_ROOT / "examples" / "core" / "yaml" / "mass_properties.yaml"
+MASS_YAML = REPO_ROOT / "tests" / "programs" / "core" / "yaml" / "mass_properties.yaml"
 # box.yaml declares no density/material/mass_properties -> "no massive parts".
-NO_MASS_YAML = REPO_ROOT / "examples" / "core" / "yaml" / "box.yaml"
+NO_MASS_YAML = REPO_ROOT / "tests" / "programs" / "core" / "yaml" / "box.yaml"
 
 
 def _mass_request(

@@ -414,8 +414,7 @@ def loadable_shape(
             By default all shapes and curves will be looked up and passed to the shape factory.
         raw_expr_args: Argument keys whose string values are runtime expressions
             (e.g. cst_wing's span-function providers in the variable ``eta``).
-            These are protected from YAML ``$param`` substitution, like the
-            ``expression`` key of the formula primitives.
+            These are protected from YAML ``$param`` substitution.
     """
 
     def decorator(shape_factory: Callable[..., Shape]) -> Callable[..., Shape]:
@@ -625,7 +624,7 @@ def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
 
 
 NODE_SCHEMA: dict[str, NodeSchema | None] = {
-    # New types (not yet in graph format — skip for now)
+    # Built by hand in program.py: no schema check
     "bezier_surface": None,
 }
 
@@ -1022,13 +1021,13 @@ def validate_shapes(config: dict[str, Any]) -> None:
         # 'density' / 'material' / 'mass_properties' are mass-properties
         # metadata, not geometry — like 'color', valid on ANY shape node.
         # Checked before the schema gate below so it also applies to
-        # schema=None types (formula/neural/loft/...), which skip the
+        # schema=None types (neural/loft/...), which skip the
         # allowed-keys check entirely.
         _validate_mass_metadata(name, shape_def, mass_batch_size)
 
         schema = NODE_SCHEMA[stype]
         if schema is None:
-            continue  # skip validation for formula/neural/etc.
+            continue  # skip validation for neural/loft/etc.
 
         # 'color' is a render hint, not geometry — allowed on any shape.
         # 'density'/'material'/'mass_properties' follow the same precedent.
@@ -1278,7 +1277,7 @@ def _find_var_references(obj: Any, refs: set[str]) -> None:
 
 def validate_no_orphan_params(config: dict[str, Any]) -> None:
     """
-    Validate that all defined params/constants are referenced in shapes.
+    Validate that all defined params are referenced in shapes.
 
     Binding-derived params are included in the "defined" set, and binding
     derived expressions are searched for $param references.
@@ -1287,7 +1286,6 @@ def validate_no_orphan_params(config: dict[str, Any]) -> None:
         ValueError: If any params are defined but never referenced
     """
     params = config.get("params", {})
-    constants = config.get("constants", {})
     shapes = config.get("shapes", {})
 
     # Include binding-derived params in the defined set
@@ -1298,7 +1296,7 @@ def validate_no_orphan_params(config: dict[str, Any]) -> None:
         for pname in binding_spec.get("derived", {}):
             binding_param_names.add(pname)
 
-    defined = set(params.keys()) | set(constants.keys()) | binding_param_names
+    defined = set(params.keys()) | binding_param_names
     if not defined:
         return  # no params to validate
 

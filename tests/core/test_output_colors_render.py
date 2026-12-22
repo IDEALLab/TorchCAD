@@ -91,19 +91,19 @@ def test_render_names_honor_subset_and_keep_body_order():
 
 def test_mesh_skips_non_render_bodies():
     prog = _prog(render=["sphere_body", "box_body"])
-    meshes = prog.mesh(mesher="skimage")
+    meshes = prog.mesh(mesher="octree")
     assert set(meshes) == {"sphere_body", "box_body"}
 
 
 def test_mesh_bodies_all_force_meshes_everything():
     prog = _prog(render=["sphere_body", "box_body"])
-    meshes = prog.mesh(mesher="skimage", bodies="all")
+    meshes = prog.mesh(mesher="octree", bodies="all")
     assert set(meshes) == {"sphere_body", "box_body", "keepout"}
 
 
 def test_mesh_rejects_bad_bodies_arg():
     with pytest.raises(ValueError, match="bodies must be"):
-        _prog().mesh(mesher="skimage", bodies="nope")
+        _prog().mesh(mesher="octree", bodies="nope")
 
 
 # --- validation --------------------------------------------------------------
@@ -129,7 +129,7 @@ def test_render_must_be_a_list():
 def test_example_yaml_loads_and_filters():
     # Assert structure, not exact color strings (the example doubles as a live
     # GUI demo and gets its colors tweaked).
-    path = "examples/core/yaml/multi_body_colors.yaml"
+    path = "tests/programs/core/yaml/multi_body_colors.yaml"
     prog = CADProgram.load_from_yaml(path)
     assert set(prog.output_colors) == {"sphere_body", "box_body"}
     assert all(isinstance(c, str) and c for c in prog.output_colors.values())

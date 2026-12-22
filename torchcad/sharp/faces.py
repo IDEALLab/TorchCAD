@@ -123,7 +123,7 @@ def _inside(path: str, root: str) -> bool:
 
 def faces_in(table: taps.NodeTable, body: str | None) -> list[str]:
     """The body's faces in call order: named face fields, and every named leaf primitive without face fields
-    (sphere, formula3d, cst_wing, ...) as one face.
+    (sphere, cst_wing, ...) as one face.
 
     Args:
         table: The node table of one evaluation.

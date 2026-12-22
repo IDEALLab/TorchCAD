@@ -23,7 +23,8 @@ from torchcad.gui.aero import (
 
 WING_YAML = (
     Path(__file__).resolve().parents[2]
-    / "examples"
+    / "tests"
+    / "programs"
     / "aero"
     / "yaml"
     / "trapezoidal_cst_wing.yaml"

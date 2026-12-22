@@ -169,7 +169,7 @@ def test_loop_and_winner_enclose(radius: float) -> None:
     [
         FIXTURES / "lidar_module.yaml",
         FIXTURES / "stingray_uav.yaml",
-        ROOT / "examples/aero/yaml/bwb_cst.yaml",
+        ROOT / "tests/programs/aero/yaml/bwb_cst.yaml",
         FIXTURES / "bezier_pods.yaml",
     ],
     ids=["lidar", "stingray", "bwb_cst", "bezier_pods"],

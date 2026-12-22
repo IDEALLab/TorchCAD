@@ -28,7 +28,7 @@ jobs:
       - name: Install dependencies
         run: |
           pipx install uv
-          uv pip install --system -e .[graph,aero,import] matplotlib pytest aerosandbox
+          uv pip install --system -e .[aero,import] matplotlib pytest aerosandbox
       # The compiler tests run once, in the second step: with the incremental trace checked they test the
       # same results (CUDA kernels are skipped without a GPU; the CPU runs the tracer and interpreter tests).
       - name: Essential tests

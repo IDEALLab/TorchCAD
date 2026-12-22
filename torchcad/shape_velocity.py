@@ -13,6 +13,7 @@ contouring vertex position (Ju et al. 2002) with respect to theta.
 Public API:
     attach_shape_velocity() — nodes with value unchanged and grad = shape velocity
     polygon_normals()       — unit normals of polygon facets (Newell's method)
+    inward_normals()        — unit facet normals that point into the solid
 """
 
 from collections.abc import Callable
@@ -44,6 +45,22 @@ def polygon_normals(nodes: Tensor, facets: Tensor) -> Tensor:
     p = nodes[facets]
     normal = torch.linalg.cross(p, p.roll(-1, dims=1)).sum(dim=1)
     return normal / normal.norm(dim=1, keepdim=True).clamp_min(1e-30)
+
+
+def inward_normals(vertices: Tensor, faces: Tensor) -> Tensor:
+    """
+    [F, 3] unit face normals that point into the solid.
+
+    The face orientation is the same for all faces of a mesh. Its sign comes from the signed
+    volume (divergence theorem): positive means the normals point out.
+    """
+    if faces.shape[0] == 0:
+        return vertices.new_zeros(0, 3)
+    p = vertices[faces]
+    area_normal = torch.linalg.cross(p, p.roll(-1, dims=1)).sum(dim=1) / 2
+    signed_volume = (p.mean(dim=1) * area_normal).sum() / 3
+    unit = polygon_normals(vertices, faces)
+    return -unit if signed_volume > 0 else unit
 
 
 def attach_shape_velocity(

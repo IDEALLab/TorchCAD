@@ -22,7 +22,7 @@ The search, per design:
             autograd). Negative: the pair is a saddle (e.g. on a symmetry plane), not a minimum. Move ESCAPE along
             the downward direction (to the side with the lower merit), search again, keep the lower objective.
 
-What was tried and not kept (constraint_decisions.md): Newton on the KKT conditions with Fischer-Burmeister rows
+What was tried and not kept: Newton on the KKT conditions with Fischer-Burmeister rows
 (it converges to saddles and maxima too, and stalls off the face), LM on the same rows, rules for the active set
 (the QP does that job), several starts (found nothing more), a random offset of the start (BFGS walks back to the
 saddle).

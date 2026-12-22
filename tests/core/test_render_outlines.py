@@ -43,7 +43,7 @@ def test_box_creases_found():
 def test_save_mesh_image_outlines_differs(tmp_path):
     """outlines=True renders and changes the image; the default stays off."""
     prog = _box_program()
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
     plain, lined = tmp_path / "plain.png", tmp_path / "lined.png"
     save_mesh_image(mesh, str(plain), origin=False, show_bounds=False)
     save_mesh_image(mesh, str(lined), origin=False, show_bounds=False, outlines=True)

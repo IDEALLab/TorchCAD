@@ -12,8 +12,6 @@ Provides:
   a translation path (swept containment / keep-out metric, body-frame semantics).
 - aabb_overlap_volume(): fast AABB intersection (internal utility).
 - OverlapIntegralResult: dataclass with value / witness_point / uncertainty / t_worst.
-
-See notes/unified_overlap_chomp_plan.md for the full design.
 """
 
 import copy
@@ -244,9 +242,7 @@ def _smooth_max(a: Tensor, b: Tensor, tau: float) -> Tensor:
 
     ``tau * logsumexp([a/tau, b/tau]) - tau*log(2)`` so that smoothmax(a, a) == a
     exactly (the ``-tau*log2`` term removes the constant bias). As ``tau -> 0`` this
-    converges to ``max(a, b)``. Local copy (does not import the doomed
-    ``measure.intersection`` module). Uses ``math.log(2.0)`` (not ``torch.log``)
-    so it isn't CPU-pinned (commit 72fb3a5).
+    converges to ``max(a, b)``. Uses ``math.log(2.0)`` (not ``torch.log``) so it isn't CPU-pinned (commit 72fb3a5).
 
     Args:
         a: tensor
@@ -1648,9 +1644,7 @@ def sdf_overlap_integral_swept_sequence(
 
     The moving body sweeps along ``active_path`` and is checked against
     ``static_shapes[i]`` in batch element ``i`` (each an already-posed batch-1
-    shape). Mirrors the batching of the deprecated
-    ``sdf_intersection_min_along_sequence`` but with the CHOMP depth integrand:
-    the N statics are stacked into the batch dim and the moving body + path are
+    shape). The N statics are stacked into the batch dim and the moving body + path are
     broadcast, so the cost is one batched swept solve, not N separate calls.
 
     Args:

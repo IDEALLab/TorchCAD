@@ -333,7 +333,7 @@ def mesh_program(prog, resolution: int) -> Bodies:
     """
     prog.resolution = _snap_pow2(resolution)
     # No torch.no_grad() here: sparse-dmc and the neural-shape gradient probe
-    # both need autograd enabled (matches tests/interactive.py). Wrapping the
+    # both need autograd enabled. Wrapping the
     # mesh in no_grad makes neural shapes fail to build ("Model blocks gradient
     # computation").
     result = prog.mesh(mesher="sparse-dmc")

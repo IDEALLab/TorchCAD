@@ -1,24 +1,24 @@
 """Loader tests."""
 
-import glob
 from pathlib import Path
 
 import pytest
 
 from torchcad.program import CADProgram
 
+ROOT = Path(__file__).parents[2]
 
-def find_examples() -> list[str]:
-    project_root = Path(__file__).parent.parent.parent
-    example_dirs = [
-        project_root / "examples" / "core" / "yaml",
-        project_root / "aerospace" / "yaml",
-    ]
+
+def find_programs() -> list[Path]:
+    """The test programs in the yaml/ folders and the shipped examples."""
     return [
-        f for example_dir in example_dirs for f in glob.glob(f"{example_dir}/*.yaml")
+        *sorted((ROOT / "tests" / "programs").glob("*/yaml/*.yaml")),
+        *sorted((ROOT / "examples").rglob("*.yaml")),
     ]
 
 
-@pytest.mark.parametrize("example_path", find_examples())
-def test_loader_can_load_examples(example_path: str) -> None:
-    CADProgram.load_from_yaml(example_path)._build_shapes()
+@pytest.mark.parametrize(
+    "path", find_programs(), ids=lambda p: str(p.relative_to(ROOT))
+)
+def test_loader_can_load_program(path: Path) -> None:
+    CADProgram.load_from_yaml(path)._build_shapes()

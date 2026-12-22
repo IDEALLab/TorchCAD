@@ -1,7 +1,7 @@
 # assembly.yaml
 import: {bracket: bracket.yaml, cap: cap.yaml}
 bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
-         resolution: 32, batch_size: 1}
+         resolution: 128, batch_size: 1}
 params: {b_x: 0.0, b_z: 0.4}
 shapes:
   a: {type: translate, shape: bracket.bracket,

@@ -44,7 +44,6 @@ The GUI needs `pip install "torchcad[gui]"` and is started with `torchcad gui`.
 - [Incremental Trace](https://torchcad.ideal.ethz.ch/incremental_trace/): After a YAML edit, re-record only the named nodes that changed and replay the recorded tape fragments of the others
 - [Aerodynamics](https://torchcad.ideal.ethz.ch/aerodynamics/): Differentiable CST wing geometry, VLM, lifting line, NeuralFoil, stability derivatives
 - [Mass Properties](https://torchcad.ideal.ethz.ch/mass_properties/): Mass, center of gravity, and inertia for massive parts — YAML keys, prog.mass_properties(), error modes, batching, gradients
-- [Graph Format](https://torchcad.ideal.ethz.ch/graph/): Convert CAD programs to PyTorch Geometric graphs for GNN training
 - [GUI](https://torchcad.ideal.ethz.ch/gui/): Live mesh preview, analysis tools, and design parameter browser
 - [API Reference](https://torchcad.ideal.ethz.ch/api/): generated from the docstrings
 

@@ -1,5 +1,5 @@
 """bezier_surface vs eager TorchCAD, unrolled and rolled, both input modes:
-examples/core/yaml/bezier_surface.yaml (control-net mode, 20 params) and bezier_surface_curves.yaml
+tests/programs/core/yaml/bezier_surface.yaml (control-net mode, 20 params) and bezier_surface_curves.yaml
 (curve mode: two curves on workplanes, one rotated; 7 params).
 
 Rolled: the argmin seed passes (2 candidates each) of the 16x16 grid and of the 4 edges (16 samples) become loops

@@ -23,14 +23,6 @@ PySide6 (`[gui]`) and gmsh (`[import]`).
 | pyvista | MIT | |
 | matplotlib | Matplotlib license (based on PSF) | |
 
-## Optional: `[graph]`
-
-| Package | License | Notes |
-|---|---|---|
-| torch-geometric ≥ 2.7 | MIT | |
-| pydot | MIT | Needs the graphviz system package (not distributed) |
-| matplotlib | Matplotlib license (based on PSF) | |
-
 ## Optional: `[gui]`
 
 | Package | License | Notes |

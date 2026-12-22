@@ -1,11 +1,10 @@
 """
-Expression Parser - Convert string formulas to PyTorch SDF functions.
+Expression Parser - Convert cst_wing span expressions f(eta) to PyTorch functions.
 
-Four-phase pipeline:
+Three-phase pipeline:
 1. Preprocessing: Replace $param with __param, validate params exist
 2. AST Validation: Parse with ast.parse(), validate whitelist operations
 3. PyTorch Codegen: Convert AST to executable PyTorch function
-4. Primitive Integration: Wrap in Shape with batch_size
 
 Security: Uses ast.parse() with whitelist validation - NEVER eval().
 """
@@ -64,10 +63,8 @@ def replace_power_operator(expression: str) -> str:
         Expression with ^ replaced by **
 
     Examples:
-        >>> replace_power_operator("x^2 + y^3")
-        "x**2 + y**3"
-        >>> replace_power_operator("(x + y)^0.5")
-        "(x + y)**0.5"
+        >>> replace_power_operator("1 - eta^2")
+        "1 - eta**2"
 
     Note:
         This is a simple character replacement. If you need XOR operation,
@@ -83,12 +80,12 @@ def preprocess_params(expression: str, params: dict[str, Tensor]) -> tuple:
     Replace $param with __param, validate params exist, replace ^ with **.
 
     Args:
-        expression: String expression like "sqrt(x*x) - $radius"
+        expression: String expression like "$c0 * (1 - eta)"
         params: Dict of parameter tensors {name: [B, K] tensor}
 
     Returns:
         (preprocessed_expr, param_map)
-        Example: ("sqrt(x*x) - __radius", {"__radius": "radius"})
+        Example: ("__c0 * (1 - eta)", {"__c0": "c0"})
 
     Raises:
         ValueError: If referenced parameter doesn't exist
@@ -124,9 +121,7 @@ def preprocess_params(expression: str, params: dict[str, Tensor]) -> tuple:
 # =============================================================================
 
 
-def validate_ast(
-    node: ast.AST, param_map: dict[str, str], allowed_vars: list[str]
-) -> None:
+def validate_ast(node: ast.AST, param_map: dict[str, str]) -> None:
     """
     Recursively validate AST contains only safe operations.
 
@@ -135,14 +130,13 @@ def validate_ast(
         - UnaryOp: USub (negation)
         - Call: sqrt, abs, sin, cos, tan, atan, atan2, tanh, sigmoid,
           min, max, clamp, lerp, smoothstep, softmin, softmax, softabs
-        - Name: x, y, z, __param_name
+        - Name: eta, __param_name
         - Constant: numbers
         - Expression: top-level wrapper
 
     Args:
         node: AST node to validate
         param_map: Map of __param_name -> param_name
-        allowed_vars: Which variables are allowed (e.g., ['x', 'y'] for 2D)
 
     Raises:
         ValueError: If unsupported operation found
@@ -153,13 +147,13 @@ def validate_ast(
             raise TypeError(
                 f"Unsupported binary operator: {node.op.__class__.__name__}"
             )
-        validate_ast(node.left, param_map, allowed_vars)
-        validate_ast(node.right, param_map, allowed_vars)
+        validate_ast(node.left, param_map)
+        validate_ast(node.right, param_map)
 
     elif isinstance(node, ast.UnaryOp):
         if not isinstance(node.op, ast.USub):
             raise TypeError(f"Unsupported unary operator: {node.op.__class__.__name__}")
-        validate_ast(node.operand, param_map, allowed_vars)
+        validate_ast(node.operand, param_map)
 
     elif isinstance(node, ast.Call):
         if not isinstance(node.func, ast.Name):
@@ -220,18 +214,12 @@ def validate_ast(
 
         # Recursively validate all arguments
         for arg in node.args:
-            validate_ast(arg, param_map, allowed_vars)
+            validate_ast(arg, param_map)
 
     elif isinstance(node, ast.Name):
-        # Check if it's a valid variable or parameter
-        all_allowed_vars = allowed_vars + ["x", "y", "z"]
-        if node.id in all_allowed_vars:
-            pass  # Valid variable
-        elif node.id in param_map:
-            pass  # Valid parameter
-        else:
+        if node.id != "eta" and node.id not in param_map:
             raise ValueError(
-                f"Unknown variable: {node.id}. Allowed variables: {allowed_vars}"
+                f"Unknown variable: {node.id}. Use eta (the span fraction) or $param_name."
             )
 
     elif isinstance(node, ast.Constant):
@@ -242,27 +230,10 @@ def validate_ast(
             )
 
     elif isinstance(node, ast.Expression):
-        validate_ast(node.body, param_map, allowed_vars)
+        validate_ast(node.body, param_map)
 
     else:
         raise TypeError(f"Unsupported operation: {node.__class__.__name__}")
-
-
-def detect_variables(tree: ast.AST) -> set:
-    """
-    Walk AST and collect all variable names (x, y, z).
-
-    Args:
-        tree: AST to walk
-
-    Returns:
-        Set of variable names used in expression
-    """
-    variables = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and node.id in ["x", "y", "z"]:
-            variables.add(node.id)
-    return variables
 
 
 # =============================================================================
@@ -385,43 +356,19 @@ def _rad_to_deg(radians: Tensor) -> Tensor:
     return radians * (180.0 / pi)
 
 
-class _CompiledExpr:
-    """Holds the SDF-shaped wrapper and the raw (coords, params) evaluator.
-
-    ``eval_fn(coords, params)`` lets callers supply their own coordinate dict
-    (e.g. parse_span_expression drives a single 'eta' axis instead of x/y/z).
-    """
-
-    def __init__(
-        self,
-        sdf_fn: Callable[[Tensor, dict[str, Tensor]], Tensor],
-        eval_fn: Callable[[dict[str, Tensor], dict[str, Tensor]], Tensor],
-    ) -> None:
-        self._sdf_fn = sdf_fn
-        self.eval_fn = eval_fn
-
-    def __call__(self, p: Tensor, params: dict[str, Tensor]) -> Tensor:
-        return self._sdf_fn(p, params)
-
-
-def ast_to_pytorch(tree: ast.AST, param_map: dict[str, str]) -> _CompiledExpr:
+def ast_to_pytorch(
+    tree: ast.AST, param_map: dict[str, str]
+) -> Callable[[dict[str, Tensor], dict[str, Tensor]], Tensor]:
     """
     Convert validated AST to executable PyTorch function.
-
-    Returns function: sdf_fn(points: [N, 3], params: dict) -> [B, N]
 
     Args:
         tree: Validated AST
         param_map: Map of __param_name -> param_name
 
     Returns:
-        _CompiledExpr wrapping both the SDF callable and the raw evaluator
+        eval_fn(coords, params) -> [B, M], with coords = {"eta": [B, M]} and params = {name: [B, K]}
     """
-    # Detect if division used (for warning)
-    has_division = any(
-        isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
-        for node in ast.walk(tree)
-    )
 
     # Build nested evaluation function
     def _build_eval_fn(node: ast.AST) -> Callable | None:
@@ -573,9 +520,8 @@ def ast_to_pytorch(tree: ast.AST, param_map: dict[str, str]) -> _CompiledExpr:
             raise RuntimeError(f"Unexpected function during codegen: {func_name}")
 
         elif isinstance(node, ast.Name):
-            if node.id in ["x", "y", "z", "eta"]:
-                var_name = node.id
-                return lambda coords, params: coords[var_name]
+            if node.id == "eta":
+                return lambda coords, params: coords["eta"]
             if node.id in param_map:
                 param_name = param_map[node.id]
                 return lambda coords, params: params[param_name]
@@ -588,16 +534,13 @@ def ast_to_pytorch(tree: ast.AST, param_map: dict[str, str]) -> _CompiledExpr:
             value = float(node.value)
 
             # Return a function that broadcasts the constant to match coordinate shape
-            # coords['x'] is [B, N], so we create a [B, 1] tensor that broadcasts
+            # coords['eta'] is [B, M], so we create a [B, 1] tensor that broadcasts
             def const_fn(coords, params):
-                x_shape = coords["x"].shape  # [B, N]
+                eta = coords["eta"]  # [B, M]
                 # Create constant with same batch dimension as coords
                 return torch.full(
-                    (x_shape[0], 1),
-                    value,
-                    dtype=coords["x"].dtype,
-                    device=coords["x"].device,
-                ).expand_as(coords["x"])
+                    (eta.shape[0], 1), value, dtype=eta.dtype, device=eta.device
+                ).expand_as(eta)
 
             return const_fn
 
@@ -611,122 +554,12 @@ def ast_to_pytorch(tree: ast.AST, param_map: dict[str, str]) -> _CompiledExpr:
     if eval_fn is None:
         raise ValueError("eval_fn is None")
 
-    # Wrap in final SDF function
-    def sdf_fn(p: Tensor, params: dict[str, Tensor]) -> Tensor:
-        """
-        Evaluate formula SDF.
-
-        Args:
-            p: [B, N, 3] query points
-            params: dict of parameters {name: [B, K] tensor}
-
-        Returns:
-            [B, N] signed distances
-        """
-        # Extract coordinates [B, N]
-        x = p[..., 0]
-        y = p[..., 1]
-        z = p[..., 2]
-
-        coords = {"x": x, "y": y, "z": z}
-
-        # Evaluate expression (broadcasting handles [1, N] op [B, 1] → [B, N])
-        result = eval_fn(coords, params)
-
-        return result
-
-    # Add division warning if needed
-    if has_division:
-        sdf_fn.__doc__ = (
-            (sdf_fn.__doc__ if sdf_fn.__doc__ is not None else "")
-            + "\n\nWarning: Expression contains division which may "
-            "cause gradient instability near zero."
-        )
-
-    return _CompiledExpr(sdf_fn, eval_fn)
+    return eval_fn
 
 
 # =============================================================================
-# Phase 4: Main Parser Entry Point
+# Main Parser Entry Point
 # =============================================================================
-
-
-def parse_expression(
-    expression: str, params: dict[str, Tensor], allowed_vars: list[str] | None = None
-) -> Callable[[Tensor, dict[str, Tensor]], Tensor]:
-    """
-    Parse mathematical expression into PyTorch SDF function.
-
-    Four-phase pipeline:
-    1. Preprocessing: Replace $param with __param, validate existence
-    2. AST Validation: Parse and validate whitelist operations
-    3. PyTorch Codegen: Convert to executable function
-    4. Return callable
-
-    Args:
-        expression: String expression like "sqrt(x*x + y*y) - $radius"
-        params: Dict of parameter tensors already in [B, K] format
-                (primitives handle ensure_batched_tensor before calling)
-        allowed_vars: Which variables are allowed (for 2D validation)
-                     Default: ['x', 'y', 'z'] for 3D
-
-    Returns:
-        sdf_fn(points: [N, 3], params: dict) -> [B, N]
-
-    Raises:
-        ValueError: If expression invalid or uses disallowed operations
-        SyntaxError: If expression has syntax errors
-
-    Examples:
-        >>> # 3D sphere formula
-        >>> params = {"radius": torch.tensor([[1.0]])}
-        >>> sdf_fn = parse_expression("sqrt(x*x + y*y + z*z) - $radius", params)
-        >>> points = torch.rand(100, 3)
-        >>> distances = sdf_fn(points, params)  # [1, 100]
-
-        >>> # 2D circle formula (only x, y allowed)
-        >>> params = {"radius": torch.tensor([[1.0]])}
-        >>> sdf_fn = parse_expression(
-        ...     "sqrt(x*x + y*y) - $radius",
-        ...     params,
-        ...     allowed_vars=['x', 'y']
-        ... )
-    """
-    if allowed_vars is None:
-        allowed_vars = ["x", "y", "z"]
-
-    # Check for empty expression
-    if not expression or not expression.strip():
-        raise ValueError("Expression cannot be empty")
-
-    # Phase 1: Preprocessing
-    expr_preprocessed, param_map = preprocess_params(expression, params)
-
-    # Phase 2: AST Validation
-    try:
-        tree = ast.parse(expr_preprocessed, mode="eval")
-    except SyntaxError as e:
-        raise ValueError(
-            f"Syntax error in expression: {e.msg}. "
-            f"Check for balanced parentheses and valid operators."
-        ) from e
-
-    validate_ast(tree, param_map, allowed_vars)
-    variables_used = detect_variables(tree)
-
-    # Check 2D plane constraints (if allowed_vars is restricted)
-    if len(allowed_vars) < 3:
-        for var in variables_used:
-            if var not in allowed_vars:
-                raise ValueError(
-                    f"Variable '{var}' not allowed in this plane. "
-                    f"Allowed variables: {allowed_vars}"
-                )
-
-    # Phase 3: PyTorch Code Generation
-    sdf_fn = ast_to_pytorch(tree, param_map)
-
-    return sdf_fn
 
 
 def parse_span_expression(
@@ -735,9 +568,8 @@ def parse_span_expression(
     """Compile a span-fraction expression ``f(eta)`` into a torch callable.
 
     The single free variable is ``eta`` (the span fraction in [0, 1]); ``$name``
-    tokens resolve from ``params``. Reuses the same safe ast-whitelist parser as
-    the SDF formula primitives (no ``eval``), so the result is vectorized and
-    differentiable.
+    tokens resolve from ``params``. Parsed with an ast whitelist (no ``eval``), so
+    the result is vectorized and differentiable.
 
     Args:
         expression: e.g. ``"1.2 * (1 - 0.7*eta)"``.
@@ -759,14 +591,11 @@ def parse_span_expression(
             f"Syntax error in span expression: {e.msg}. "
             f"Check for balanced parentheses and valid operators."
         ) from e
-    validate_ast(tree, param_map, allowed_vars=["eta"])
+    validate_ast(tree, param_map)
 
-    eval_fn = ast_to_pytorch(tree, param_map).eval_fn
+    eval_fn = ast_to_pytorch(tree, param_map)
 
     def provider(eta: Tensor) -> Tensor:
-        # x/y/z mirror eta so the codegen's constant-broadcast (which reads
-        # coords['x']) and any stray axis reference resolve to the span frame.
-        coords = {"eta": eta, "x": eta, "y": eta, "z": eta}
-        return eval_fn(coords, params)
+        return eval_fn({"eta": eta}, params)
 
     return provider

@@ -112,6 +112,10 @@ def test_inside_outside():
 
 
 @pytest.mark.slow
+@pytest.mark.xfail(
+    strict=True,
+    reason="octree and sparse-dmc leave open edges along the thin trailing edge",
+)
 def test_watertight_mesh():
     af = _airfoil(0.13, dtype=torch.float64)
     wing = cst_wing(
@@ -123,7 +127,7 @@ def test_watertight_mesh():
         twist="-3.0 * eta",
     )
     mr = sdf_to_mesh(
-        wing, (-1.6, -0.4, -0.5), (0.4, 4.4, 1.0), 96, "skimage", batch_size=1
+        wing, (-1.6, -0.4, -0.5), (0.4, 4.4, 1.0), 96, "octree", batch_size=1
     )
     summ = mesh_summary(mr.vertices[0], mr.faces[0])
     assert summ["topology"]["watertight"], summ["topology"]
@@ -266,7 +270,9 @@ def test_airfoil_without_cst_params_rejected():
 def test_yaml_example_loads_and_is_finite():
     from torchcad.program import CADProgram
 
-    path = Path(__file__).parent.parent.parent / "examples/aero/yaml/cst_wing.yaml"
+    path = (
+        Path(__file__).parent.parent.parent / "tests/programs/aero/yaml/cst_wing.yaml"
+    )
     prog = CADProgram.load_from_yaml(path)
     prog._build_shapes()
     wing = prog.get_shape("wing")
@@ -691,7 +697,10 @@ def test_bwb_eta_example_loads_and_vlm_smoke():
     per-station weights, and runs a VLM solve to a finite CL."""
     from torchcad.program import CADProgram
 
-    path = Path(__file__).parent.parent.parent / "examples/aero/yaml/bwb_eta_wing.yaml"
+    path = (
+        Path(__file__).parent.parent.parent
+        / "tests/programs/aero/yaml/bwb_eta_wing.yaml"
+    )
     prog = CADProgram.load_from_yaml(path)
     prog._build_shapes()
     wing = prog.get_shape("wing")

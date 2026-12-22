@@ -7,25 +7,20 @@ surface point clouds (sdf_to_point_cloud).
 Grid size: every extractor takes resolution (cells across the largest extent of the box, a power
 of 2) or spacing (cell size in model units). See grid_resolution_and_spacing().
 Triangle mesh backends:
-- 'skimage': scikit-image marching cubes (CPU only, not differentiable)
 - 'sparse-dmc': Sparse octree + dual marching cubes (any device, differentiable)
 - 'octree': batched sparse octree, surface 'dmc' or 'dc' (CUDA kernels on CUDA, for compiled
   programs and eager fields; torch reference on CPU/MPS; differentiable; torchcad/octree)
 
 Boundary clipping detection:
-    After SDF grid evaluation, the dense ``skimage`` backend checks whether any
-    SDF values on the 6 boundary faces of the bounding box are negative. If so,
-    a ``warnings.warn()`` is emitted listing which faces are clipped. The
-    sparse-dmc backend performs the same check inside
-    ``sparsedmc/core.py:octree_sdf_eval()``.
+    Both mesh backends check whether the shape reaches the 6 faces of the bounding box. If so,
+    warn_clipped() emits a ClippingWarning that lists the faces.
 """
 
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
-import numpy as np
 import torch
 from torch import Tensor
 
@@ -59,7 +54,7 @@ class MeshResult:
         vertices: List of vertex tensors, one per batch element. Each: [V_i, 3]
         faces: List of face tensors, one per batch element. Each: [F_i, 3]
         batch_size: Number of batch elements (always >= 1, never None)
-        backend: Which backend was used ('skimage' or 'sparse-dmc')
+        backend: Which backend was used ('octree' or 'sparse-dmc')
         xyz_min: Minimum bounds of mesh extraction volume [x, y, z]
         xyz_max: Maximum bounds of mesh extraction volume [x, y, z]
         resolution: Grid resolution used for mesh extraction
@@ -323,49 +318,6 @@ def grid_resolution_and_spacing(
     return power, extent / power
 
 
-def _check_boundary_clipping(
-    sdf_grid: "Tensor | np.ndarray",
-    xyz_min: tuple[float, float, float],
-    xyz_max: tuple[float, float, float],
-    batch_index: int | None = None,
-) -> None:
-    """
-    Check if SDF values on boundary faces of the bounding box are negative.
-
-    Negative SDF on a boundary face means the shape extends beyond the mesh
-    extraction volume and is being clipped. Emits a warning listing which
-    faces are affected.
-
-    Args:
-        sdf_grid: 3D SDF grid [res_x, res_y, res_z] (numpy or torch tensor).
-        xyz_min: Bounding box min corner (x, y, z).
-        xyz_max: Bounding box max corner (x, y, z).
-        batch_index: If not None, include batch index in warning message.
-    """
-    # Convert to numpy for uniform handling
-    if isinstance(sdf_grid, Tensor):
-        grid = sdf_grid.detach().cpu().numpy()
-    else:
-        grid = sdf_grid
-
-    face_labels = {
-        "x_min": grid[0, :, :],
-        "x_max": grid[-1, :, :],
-        "y_min": grid[:, 0, :],
-        "y_max": grid[:, -1, :],
-        "z_min": grid[:, :, 0],
-        "z_max": grid[:, :, -1],
-    }
-
-    clipped_faces = []
-    for label, face_sdf in face_labels.items():
-        if np.any(face_sdf < 0):
-            clipped_faces.append(label)
-
-    if clipped_faces:
-        warn_clipped(clipped_faces, xyz_min, xyz_max, batch_index)
-
-
 class ClippingWarning(UserWarning):
     """The shape crosses the mesh bounds and is cut off there."""
 
@@ -565,65 +517,7 @@ def sdf_to_point_cloud(
     )
 
 
-MESHERS = ("octree", "sparse-dmc", "skimage", "diso-mc", "diso-dmc")
-
-
-def renamed_mesher_args(
-    where: str,
-    mesher: "Backend | None",
-    backend: str | None = None,
-    field_backend: str | None = None,
-    field: bool = True,
-) -> "tuple[Backend | None, str | None]":
-    """Map the old argument names of the mesh entry points to the new ones (one release).
-
-    New: mesher= selects the mesher ('octree', 'sparse-dmc', ...) and backend= selects the field
-    evaluation ('compiled' or 'eager'), as in prog(points, backend=...). Old: backend= was the
-    mesher and field_backend= the field. Each old use warns (DeprecationWarning).
-
-    Args:
-        where: Name of the entry point (for the messages).
-        mesher: The mesher= argument.
-        backend: The backend= argument. A mesher name (or any value, if field is False) is the
-            old spelling of mesher=.
-        field_backend: The old field_backend= argument.
-        field: Whether the entry point has a field backend= argument.
-
-    Returns:
-        (mesher, field backend), each None if not given.
-
-    Raises:
-        ValueError: If the old and the new spelling are both given.
-    """
-    if backend is not None and (backend in MESHERS or not field):
-        if mesher is not None:
-            raise ValueError(
-                f"{where}: give the mesher once, as mesher= (backend={backend!r} is its old name)."
-            )
-        warnings.warn(
-            f"{where}(backend={backend!r}) is deprecated: the mesher is now mesher={backend!r}"
-            + (
-                " and backend= selects the field evaluation ('compiled' or 'eager')."
-                if field
-                else "."
-            ),
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        # The old spelling passes the name through unchecked, as mesher= does: the mesher validates it.
-        mesher, backend = cast("Backend", backend), None
-    if field_backend is not None:
-        if backend is not None:
-            raise ValueError(
-                f"{where}: give the field backend once, as backend= (field_backend= is its old name)."
-            )
-        warnings.warn(
-            f"{where}(field_backend=...) is deprecated: use backend={field_backend!r}.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        backend = field_backend
-    return mesher, backend
+MESHERS = ("octree", "sparse-dmc")
 
 
 def check_mesher_options(
@@ -631,16 +525,18 @@ def check_mesher_options(
     surface: str | None = None,
     timer: MeshTimer | None = None,
 ) -> None:
-    """Raise for an option the chosen mesher does not use (instead of ignoring it).
+    """Raise for an unknown mesher or an option the mesher does not use (instead of ignoring it).
 
     Args:
-        mesher: 'octree', 'sparse-dmc', 'skimage' or 'diso-*'.
+        mesher: 'octree' or 'sparse-dmc'.
         surface: Octree only (None: not given).
         timer: Sparse-dmc only (None: not given).
 
     Raises:
-        ValueError: If an option is given that this mesher does not use.
+        ValueError: If the mesher is unknown, or an option is given that it does not use.
     """
+    if mesher not in MESHERS:
+        raise ValueError(f"mesher must be one of {MESHERS}, got {mesher!r}.")
     if surface is not None and mesher != "octree":
         raise ValueError(
             f"surface={surface!r} is an option of the 'octree' mesher; {mesher!r} does not use it."
@@ -662,7 +558,6 @@ def sdf_to_mesh(
     timer: MeshTimer | None = None,
     spacing: float | None = None,
     surface: str | None = None,
-    backend: str | None = None,
 ) -> MeshResult:
     """
     Convert SDF to mesh.
@@ -674,13 +569,12 @@ def sdf_to_mesh(
         xyz_min: Bounding box min corner
         xyz_max: Bounding box max corner
         resolution: Grid resolution per axis, or None if spacing is given
-        mesher: 'octree' (default), 'sparse-dmc' or 'skimage'
+        mesher: 'octree' (default) or 'sparse-dmc'
         batch_size: Batch size (always int >= 1, default 1)
         spacing: Cell size in model units, or None if resolution is given. The grid is then a
             cube of a power-of-2 resolution anchored at xyz_min, which covers the box.
         surface: octree only: 'dmc' (vertex = mean of the edge crossings) or 'dc' (dual contouring:
             QEF of the exact normals, sharp edges and corners). None: 'dc'.
-        backend: Deprecated name of mesher.
 
     Returns:
         MeshResult with lists of per-batch tensors
@@ -689,7 +583,6 @@ def sdf_to_mesh(
         ValueError: If mesher is invalid, or an option is given that it does not use
             (surface: octree only; timer: sparse-dmc only).
     """
-    mesher, _ = renamed_mesher_args("sdf_to_mesh", mesher, backend, field=False)
     mesher = "octree" if mesher is None else mesher
     check_mesher_options(mesher, surface, timer)
     # Treat None batch_size as 1 (unbatched)
@@ -718,204 +611,14 @@ def sdf_to_mesh(
             xyz_min[2] + resolution * spacing,
         )
 
-    # Validate mesher
-    valid_meshers = ("skimage", "sparse-dmc", "octree")
-    if mesher not in valid_meshers:
-        raise ValueError(f"mesher must be one of {valid_meshers}, got '{mesher}'.")
-
-    # Dispatch to mesher
-    if mesher == "skimage":
-        return _mesh_skimage(sdf_fn, xyz_min, xyz_max, resolution, batch_size)
-    if mesher == "sparse-dmc":
-        return _mesh_sparse_dmc(
-            sdf_fn,
-            xyz_min,
-            xyz_max,
-            resolution,
-            batch_size,
-            device=device,
-            timer=timer,
-        )
-    mesher_base, algorithm = mesher.split("-", 1)
-    if mesher_base == "diso" and algorithm in {"mc", "dmc"}:
-        return _mesh_diso(
-            sdf_fn,
-            xyz_min,
-            xyz_max,
-            resolution,
-            batch_size,
-            algorithm=cast(Algorithm, algorithm),
-        )
-    raise ValueError(f"Unknown mesher: {mesher}")
-
-
-Algorithm = Literal["mc", "dmc"]
-
-
-def _mesh_diso(
-    sdf_fn: Callable[[Tensor], Tensor],
-    xyz_min: tuple[float, float, float],
-    xyz_max: tuple[float, float, float],
-    resolution: int,
-    batch_size: int,
-    algorithm: Algorithm,
-) -> MeshResult:
-    """
-    Mesh extraction using diso (DiffMC or DiffDMC).
-
-    CUDA-only. Raises RuntimeError on CPU/MPS devices.
-    """
-    # CUDA check - ERROR not warning
-    if not torch.cuda.is_available():
-        raise RuntimeError(
-            f"diso backend 'diso-{algorithm}' requires CUDA. "
-            f"No CUDA device available. "
-            f"Use 'skimage' instead."
-        )
-
-    from diso import DiffDMC, DiffMC
-
-    device = "cuda"
-
-    # Select algorithm
-    if algorithm == "mc":
-        extractor = DiffMC(dtype=torch.float32).cuda()
-    else:
-        extractor = DiffDMC(dtype=torch.float32).cuda()
-
-    # Create 3D grid for SDF evaluation
-    x = torch.linspace(float(xyz_min[0]), float(xyz_max[0]), resolution, device=device)
-    y = torch.linspace(float(xyz_min[1]), float(xyz_max[1]), resolution, device=device)
-    z = torch.linspace(float(xyz_min[2]), float(xyz_max[2]), resolution, device=device)
-    grid = torch.stack(torch.meshgrid(x, y, z, indexing="ij"), dim=-1)
-    grid_points = grid.reshape(-1, 3)
-
-    # Evaluate SDF
-    sdf_values = sdf_fn(grid_points)  # [B, N] or [N]
-    if sdf_values.dim() == 1:
-        sdf_values = sdf_values.unsqueeze(0)
-
-    # Reshape to 3D grid: [B, res, res, res]
-    sdf_grids = sdf_values.reshape(batch_size, resolution, resolution, resolution)
-
-    # Check for boundary clipping
-    for b in range(batch_size):
-        _check_boundary_clipping(
-            sdf_grids[b],
-            xyz_min,
-            xyz_max,
-            batch_index=b if batch_size > 1 else None,
-        )
-
-    # Extract meshes per batch
-    vertices_list = []
-    faces_list = []
-
-    for b in range(batch_size):
-        # diso outputs vertices in [0,1], normalize=True
-        verts, faces = extractor(sdf_grids[b], isovalue=0.0, normalize=True)
-
-        # Scale from [0,1] to world coordinates
-        scale = torch.tensor(
-            [xyz_max[0] - xyz_min[0], xyz_max[1] - xyz_min[1], xyz_max[2] - xyz_min[2]],
-            device=device,
-        )
-        offset = torch.tensor([xyz_min[0], xyz_min[1], xyz_min[2]], device=device)
-        verts = verts * scale + offset
-
-        vertices_list.append(verts)
-        faces_list.append(faces)
-
-    return MeshResult(
-        vertices=vertices_list,
-        faces=faces_list,
-        batch_size=batch_size,
-        backend=f"diso-{algorithm}",
-        xyz_min=xyz_min,
-        xyz_max=xyz_max,
-        resolution=resolution,
-    )
-
-
-def _mesh_skimage(
-    sdf_fn: Callable[[Tensor], Tensor],
-    xyz_min: tuple[float, float, float],
-    xyz_max: tuple[float, float, float],
-    resolution: int,
-    batch_size: int,
-) -> MeshResult:
-    """
-    Mesh extraction using scikit-image marching cubes.
-
-    Always returns single MeshResult with lists (batch_size always int >= 1).
-    """
-    from skimage.measure import marching_cubes
-
-    # Create 3D grid
-    x = torch.linspace(float(xyz_min[0]), float(xyz_max[0]), resolution)
-    y = torch.linspace(float(xyz_min[1]), float(xyz_max[1]), resolution)
-    z = torch.linspace(float(xyz_min[2]), float(xyz_max[2]), resolution)
-    grid = torch.stack(torch.meshgrid(x, y, z, indexing="ij"), dim=-1)
-    points = grid.reshape(-1, 3)
-
-    # Evaluate SDF
-    with torch.no_grad():
-        sdf_values = sdf_fn(points)
-
-    # Handle unbatched SDF output: [N] -> [1, N]
-    if sdf_values.dim() == 1:
-        sdf_values = sdf_values.unsqueeze(0)
-
-    def extract_single(sdf_3d: np.ndarray) -> tuple[Tensor, Tensor]:
-        """Extract mesh from single 3D SDF grid. Returns (vertices, faces)."""
-        verts, faces, _normals, _values = marching_cubes(sdf_3d, level=0.0)
-
-        # Scale to world coordinates
-        scale = np.array(
-            [
-                (xyz_max[0] - xyz_min[0]) / (resolution - 1),
-                (xyz_max[1] - xyz_min[1]) / (resolution - 1),
-                (xyz_max[2] - xyz_min[2]) / (resolution - 1),
-            ]
-        )
-        offset = np.array([xyz_min[0], xyz_min[1], xyz_min[2]])
-        verts = verts * scale + offset
-
-        return (
-            torch.from_numpy(verts.copy()).float(),
-            torch.from_numpy(faces.copy()).long(),
-        )
-
-    # Always return single MeshResult with lists
-    # batch_size is always int >= 1
-    sdf_grids = sdf_values.reshape(batch_size, resolution, resolution, resolution)
-
-    # Check for boundary clipping
-    for b in range(batch_size):
-        _check_boundary_clipping(
-            sdf_grids[b],
-            xyz_min,
-            xyz_max,
-            batch_index=b if batch_size > 1 else None,
-        )
-
-    # Extract per-batch meshes
-    vertices_list = []
-    faces_list = []
-
-    for b in range(batch_size):
-        verts_b, faces_b = extract_single(sdf_grids[b].cpu().numpy())
-        vertices_list.append(verts_b)
-        faces_list.append(faces_b)
-
-    return MeshResult(
-        vertices=vertices_list,
-        faces=faces_list,
-        batch_size=batch_size,
-        backend="skimage",
-        xyz_min=xyz_min,
-        xyz_max=xyz_max,
-        resolution=resolution,
+    return _mesh_sparse_dmc(
+        sdf_fn,
+        xyz_min,
+        xyz_max,
+        resolution,
+        batch_size,
+        device=device,
+        timer=timer,
     )
 
 

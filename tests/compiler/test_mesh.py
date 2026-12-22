@@ -17,7 +17,7 @@ from torchcad.compiler import dispatch
 from torchcad.mesh import MeshResult
 from torchcad.program import CADProgram
 
-EXAMPLES = Path(__file__).parents[2] / "examples" / "core" / "yaml"
+EXAMPLES = Path(__file__).parents[2] / "tests" / "programs" / "core" / "yaml"
 DEVICES = [pytest.param("cuda", marks=pytest.mark.cuda)]
 PROGRAMS = {
     "single": FIXTURES / "taps_small.yaml",

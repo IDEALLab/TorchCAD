@@ -94,10 +94,10 @@ def save_mesh_image(
             PyVista only, ignored for Blender.
 
     Example:
-        >>> mesh = prog.mesh(mesher='skimage')
+        >>> mesh = prog.mesh()
         >>> save_mesh_image(mesh, 'output.png', view='iso')
         >>> # Multi-body:
-        >>> meshes = prog.mesh(mesher='skimage')  # dict
+        >>> meshes = prog.mesh()  # dict
         >>> save_mesh_image(meshes, 'assembly.png', colors={'wing': 'steelblue'})
         >>> # Blender backend:
         >>> save_mesh_image(mesh, 'paper_fig.png', backend='blender', samples=256)

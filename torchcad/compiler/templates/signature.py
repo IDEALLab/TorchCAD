@@ -88,7 +88,7 @@ def walk(
             cells = tuple(visit(_contents(c)) for c in obj.__closure__ or ())
             code = (
                 obj.__code__
-            )  # the bytecode too: functions made by eval (formula3d) share a location
+            )  # the bytecode too: two lambdas on one line share a location
             return (
                 "function",
                 code.co_filename,

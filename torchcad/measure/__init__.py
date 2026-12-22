@@ -5,16 +5,6 @@ from .curvature import (
     hermite_curvature,
     min_bend_radius,
 )
-from .intersection import (
-    ContainmentResult,
-    IntersectionPathResult,
-    IntersectionResult,
-    SequenceIntersectionResult,
-    sdf_containment,
-    sdf_intersection_min,
-    sdf_intersection_min_along_path,
-    sdf_intersection_min_along_sequence,
-)
 from .isocontour import IsocontourResult, isocontour_extract
 from .mass_report import MassReport
 from .materials import MATERIALS, density_for, resolve_shape_density
@@ -47,9 +37,6 @@ from .structural import SectionProperties, structural_properties
 from .summary import mesh_summary, mesh_summary_multi
 
 __all__ = [
-    "ContainmentResult",
-    "IntersectionPathResult",
-    "IntersectionResult",
     "IsocontourResult",
     "MASS_DATUM_PREFIX",
     "MassDatum",
@@ -79,13 +66,8 @@ __all__ = [
     "RasterResult",
     "RayHit",
     "resolve_shape_density",
-    "SequenceIntersectionResult",
     "quadtree_sdf_eval",
     "rasterize_2d",
-    "sdf_containment",
-    "sdf_intersection_min",
-    "sdf_intersection_min_along_path",
-    "sdf_intersection_min_along_sequence",
     "sdf_overlap_integral",
     "sdf_overlap_volume",
     "structural_properties",

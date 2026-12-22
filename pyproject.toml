@@ -5,32 +5,62 @@ build-backend = "uv_build"
 [project]
 name = "torchcad"
 version = "0.1.0"
-description = "Differentiable SDF CAD library"
+description = "Differentiable implicit geometry (F-rep) CAD kernel in PyTorch"
+readme = "README.md"
+authors = [
+    { name = "Tim Aebersold" },
+    { name = "Gerhard Bräunlich" },
+    { name = "Mark Fuge" },
+]
+keywords = [
+    "CAD",
+    "F-rep",
+    "implicit geometry",
+    "signed distance function",
+    "SDF",
+    "differentiable geometry",
+    "design optimization",
+    "meshing",
+    "PyTorch",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering",
+]
 license = "LGPL-3.0-or-later"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
 dependencies = [
-    "torch>=2.0",
+    "torch>=2.14",
     "numpy",
     "pyyaml",
-    "scikit-image",
-    "typer>=0.12",
+    "typer>=0.16",
     "rich>=13",
     "safetensors",
     "psutil",
 ]
+
+[project.urls]
+Homepage = "https://torchcad.ideal.ethz.ch/"
+Documentation = "https://torchcad.ideal.ethz.ch/"
+Repository = "https://github.com/IDEALLab/TorchCAD"
+Issues = "https://github.com/IDEALLab/TorchCAD/issues"
 
 [project.scripts]
 torchcad = "torchcad.cli:app"
 
 [project.optional-dependencies]
 meshing = [
-    "scikit-image",
     "pyvista",
-]
-graph = [
-    "torch-geometric>=2.7",
-    "pydot",
+    "matplotlib",
 ]
 gui = [
     "pyvista",
@@ -42,7 +72,7 @@ aero = [
     "neuralfoil",
 ]
 import = [
-    "gmsh",
+    "gmsh<5",  # 5.x is AGPL-3.0-or-later
     "point-cloud-utils",
     "trimesh",
     "rtree",
@@ -56,16 +86,13 @@ dev = [
     "mkdocstrings-python",
 ]
 all = [
-    "torchcad[meshing,graph,gui,aero,import,dev]",
+    "torchcad[meshing,gui,aero,import]",
 ]
 
 [tool.uv.build-backend]
 module-name = "torchcad"
 module-root = ""
 
-
-[tool.ruff]
-exclude = [".claude"]
 
 [tool.ruff.lint]
 # E402 is a default in ruff < 0.17 only: select it so the local hook and CI agree on the noqa: E402 comments
@@ -93,7 +120,7 @@ markers = [
 warn_redundant_casts = true
 warn_unused_ignores = true
 ignore_missing_imports = true
-files = ["examples", "scripts", "tests", "torchcad"]
+files = ["scripts", "tests", "torchcad"]
 
 [[tool.mypy.overrides]]
 module = "torchcad.gui.*"

@@ -19,7 +19,7 @@ import torch
 from torch import Tensor
 
 from ..mesh import warn_clipped
-from ..shape_velocity import attach_shape_velocity, polygon_normals
+from ..shape_velocity import attach_shape_velocity, inward_normals
 from ..utils.memory import run_chunked
 
 if TYPE_CHECKING:
@@ -988,25 +988,9 @@ def sparse_sdf_to_mesh(
         if timer:
             timer.start("shape_velocity")
         spacing = max(hi - lo for lo, hi in zip(xyz_min, xyz_max)) / resolution
-        inward = [_inward_normals(v, f) for v, f in zip(vertices_list, faces_list)]
+        inward = [inward_normals(v, f) for v, f in zip(vertices_list, faces_list)]
         vertices_list = attach_shape_velocity(
             sdf_fn, vertices_list, faces_list, inward, spacing
         )
 
     return vertices_list, faces_list, batch_size
-
-
-def _inward_normals(vertices: Tensor, faces: Tensor) -> Tensor:
-    """
-    [F, 3] unit face normals that point into the solid.
-
-    The face orientation is the same for all faces of a mesh. Its sign comes from the signed
-    volume (divergence theorem): positive means the normals point out.
-    """
-    if faces.shape[0] == 0:
-        return vertices.new_zeros(0, 3)
-    p = vertices[faces]
-    area_normal = torch.linalg.cross(p, p.roll(-1, dims=1)).sum(dim=1) / 2
-    signed_volume = (p.mean(dim=1) * area_normal).sum() / 3
-    unit = polygon_normals(vertices, faces)
-    return -unit if signed_volume > 0 else unit

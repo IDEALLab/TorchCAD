@@ -33,7 +33,7 @@ from torchcad.stdlib.operations import union
 @pytest.fixture
 def examples_dir():
     """Return the path to the examples directory."""
-    return Path(__file__).parent.parent.parent / "examples" / "core"
+    return Path(__file__).parent.parent.parent / "tests" / "programs" / "core"
 
 
 @pytest.fixture

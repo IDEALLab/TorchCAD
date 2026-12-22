@@ -10,7 +10,7 @@ from torchcad.cli import app
 pytest.importorskip("pyvista")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = REPO_ROOT / "examples" / "core" / "yaml"
+EXAMPLES = REPO_ROOT / "tests" / "programs" / "core" / "yaml"
 
 
 @pytest.fixture

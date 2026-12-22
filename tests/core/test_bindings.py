@@ -17,7 +17,8 @@ from torchcad.program import CADProgram
 
 YAML_PATH = (
     Path(__file__).resolve().parents[2]
-    / "examples"
+    / "tests"
+    / "programs"
     / "core"
     / "yaml"
     / "bindings_test.yaml"

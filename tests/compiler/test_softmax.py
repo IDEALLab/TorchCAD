@@ -17,7 +17,7 @@ from torchcad.compiler.program import compile_program, numeric_params
 from torchcad.compiler.softmax import emit_softmax
 from torchcad.program import CADProgram
 
-STINGRAY = Path(__file__).parents[2] / "examples/aero/yaml/stingray_uav.yaml"
+STINGRAY = Path(__file__).parents[2] / "tests/programs/aero/yaml/stingray_uav.yaml"
 RUNS = {"cuda": runtime_cuda.run}
 DEVICES = [pytest.param("cuda", marks=pytest.mark.cuda)]
 CASES = [pytest.param("cuda", k, marks=pytest.mark.cuda) for k in [3, 8, 16]]

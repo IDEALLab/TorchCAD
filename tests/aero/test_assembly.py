@@ -27,7 +27,8 @@ from torchcad.extralib.aero import (
 
 F64 = torch.float64
 _YAML = (
-    Path(__file__).parent.parent.parent / "examples/aero/yaml/multiwing_aircraft.yaml"
+    Path(__file__).parent.parent.parent
+    / "tests/programs/aero/yaml/multiwing_aircraft.yaml"
 )
 
 

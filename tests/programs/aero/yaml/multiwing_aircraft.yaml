@@ -1,0 +1,48 @@
+name: multiwing_aircraft
+# A two-surface aircraft: a main wing and an aft horizontal tail. Each lifting
+# surface is declared as its own multi-body export so the aero assembly can reach
+# it with its section sampler intact (solve_assembly_vlm / _lifting_line collect
+# every wing-bearing export and solve them as one coupled system, capturing the
+# tail-in-downwash interference). The `aircraft` union export is the watertight
+# solid for meshing/visualization only -- a union drops the section sampler, so
+# it is not used by the solvers.
+#
+# Axis convention: the SDF puts the leading edge at +x (nose forward), so the AFT
+# tail sits at NEGATIVE centerline_x (here -3.5, i.e. 3.5 behind the main c/4).
+# cst_wing is a half wing rooted at y=0; this minimal example solves the y>0 half
+# only (mesh and aero both half). Axes: x = chord, y = span, z = thickness.
+bounds:
+  x: [-4.5, 1.0]
+  y: [-0.5, 4.5]
+  z: [-1.0, 1.5]
+  resolution: 192
+  batch_size: 1
+shapes:
+  airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.13, 0.16, 0.15, 0.13, 0.12, 0.11, 0.10, 0.09]
+    lower_weights: [-0.10, -0.12, -0.11, -0.10, -0.09, -0.08, -0.07, -0.06]
+    leading_edge_weight: 0.03
+    te_thickness: 0.02
+    center: [0.0, 0.0]
+    plane: xz
+  main:
+    type: cst_wing
+    airfoil: airfoil
+    span: 4.0
+    chord: "1.2 - 0.45*eta"
+    centerline_x: "0.0"
+    centerline_z: "0.0"
+    twist: "-2.0*eta"
+  tail:
+    type: cst_wing
+    airfoil: airfoil
+    span: 1.6
+    chord: "0.5"
+    centerline_x: "-3.5"
+    centerline_z: "0.3"
+    twist: "0.0"
+  aircraft:
+    type: union
+    shapes: [main, tail]
+output: [main, tail, aircraft]

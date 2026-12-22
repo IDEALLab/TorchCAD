@@ -4,7 +4,7 @@ Entry points: api.mesh_program (bodies of a program), api.mesh_function (an SDF 
 (a slot field). Stages: reference (pure torch, any device; the oracle for the CUDA pipeline) and
 cuda.pipeline (CUDA kernels with the compiled field inlined, no host syncs until the end; an eager field is
 evaluated by torch between the kernels).
-Design notes: docs/content/octree_mesher.md.
+The stages, the pruning and the gradients are described in the module docstrings of api, reference and gradient.
 """
 
 from torch import Tensor

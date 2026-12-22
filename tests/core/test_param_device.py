@@ -7,7 +7,12 @@ import torch
 
 from torchcad.program import CADProgram
 
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+ROOT = Path(__file__).resolve().parents[2]
+YAMLS = [
+    path
+    for folder in ("tests/programs", "examples")
+    for path in sorted((ROOT / folder).rglob("*.yaml"))
+]
 
 
 def _tensor_params(prog: CADProgram, device: str) -> dict[str, torch.Tensor]:
@@ -24,10 +29,10 @@ def _tensor_params(prog: CADProgram, device: str) -> dict[str, torch.Tensor]:
     return out
 
 
-def _examples_with_params() -> list[Path]:
-    """Example YAMLs that have numeric params to put on a device."""
+def _programs_with_params() -> list[Path]:
+    """Test programs and examples that have numeric params to put on a device."""
     paths = []
-    for path in sorted(EXAMPLES.rglob("*.yaml")):
+    for path in YAMLS:
         try:
             prog = CADProgram.load_from_yaml(path)
         except Exception:
@@ -38,8 +43,8 @@ def _examples_with_params() -> list[Path]:
 
 
 NEURAL = "a neural model loads on device= or on the best device (cuda > mps > cpu), not the params'"
-PATHS = _examples_with_params()
-IDS = [str(path.relative_to(EXAMPLES)) for path in PATHS]
+PATHS = _programs_with_params()
+IDS = [str(path.relative_to(ROOT)) for path in PATHS]
 
 
 def _fields(prog: CADProgram, points: torch.Tensor) -> list[torch.Tensor]:

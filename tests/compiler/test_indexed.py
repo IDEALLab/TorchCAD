@@ -10,7 +10,7 @@ from torchcad.compiler import dispatch
 from torchcad.compiler.indexed import padded_by_design
 from torchcad.program import CADProgram
 
-EXAMPLES = Path(__file__).parents[2] / "examples" / "core" / "yaml"
+EXAMPLES = Path(__file__).parents[2] / "tests" / "programs" / "core" / "yaml"
 DEVICES = [pytest.param("cuda", marks=pytest.mark.cuda)]
 
 
@@ -101,7 +101,12 @@ def test_padding_puts_each_design_on_whole_warps() -> None:
     [
         FIXTURES / "lidar_module.yaml",
         FIXTURES / "stingray_uav.yaml",
-        Path(__file__).parents[2] / "examples" / "aero" / "yaml" / "bwb_cst.yaml",
+        Path(__file__).parents[2]
+        / "tests"
+        / "programs"
+        / "aero"
+        / "yaml"
+        / "bwb_cst.yaml",
     ],
     ids=["lidar", "stingray", "bwb_cst"],
 )

@@ -1,10 +1,9 @@
-# Freeform faces (no plane, no axis): a sphere, a scaled sphere (egg), a Bezier pod, a wavy formula3d blob and an
-# extruded formula2d ellipse (prism). A plate (fixed) and a dome (a fixed sphere).
+# Freeform faces (no plane, no axis): a sphere, a scaled sphere (egg), a Bezier pod and a small sphere (blob).
+# A plate (fixed) and a dome (a fixed sphere).
 #   ball_on_plate:       Tangent, the ball sits on the plate top (point contact).
 #   egg_on_dome:         Tangent between two freeform faces.
 #   pod_above_plate:     Distance closest, the pod's Bezier bottom 0.15 above the plate.
 #   blob_clear_of_plate: Gap minimum 0.3 (it holds already: nothing moves).
-#   prism_on_plate:      Tangent, the prism lies on its side along a line.
 # Tangent on freeform faces is local, as in CAD: a tilted start can stop on a rim or corner (not tangent).
 # Pose of each body = params {body}_x, _y, _z (offset) and _rx, _ry, _rz (rotation vector, degrees).
 name: freeform
@@ -57,12 +56,6 @@ params:
   blob_rx: 0.0
   blob_ry: 0.0
   blob_rz: 0.0
-  prism_x: 0.0
-  prism_y: 0.0
-  prism_z: 1.2
-  prism_rx: 0.0
-  prism_ry: 0.0
-  prism_rz: 0.0
 output:
 - plate
 - dome
@@ -70,7 +63,6 @@ output:
 - egg
 - pod
 - blob
-- prism
 shapes:
   plate_shape:
     type: box
@@ -138,9 +130,7 @@ shapes:
   pod_shape:
     type: intersection
     shapes: [pod_top, pod_bottom, pod_clip]
-  blob_shape: {type: formula3d, expression: sqrt(x*x + y*y + z*z) - 0.2 + 0.03*sin(12*x)*sin(12*y)}
-  prism_profile: {type: formula2d, plane: xz, expression: sqrt(x*x/0.09 + z*z/0.0225) - 1}
-  prism_shape: {type: extrude, shape: prism_profile, axis: y, min: -0.3, max: 0.3}
+  blob_shape: {type: sphere, radius: 0.2, center: [0, 0, 0]}
   turned_plate:
     type: rotate
     shape: plate_shape
@@ -189,17 +179,8 @@ shapes:
     type: translate
     shape: turned_blob
     offset: [$blob_x, $blob_y, $blob_z]
-  turned_prism:
-    type: rotate
-    shape: prism_shape
-    rotation_vector: [$prism_rx, $prism_ry, $prism_rz]
-  prism:
-    type: translate
-    shape: turned_prism
-    offset: [$prism_x, $prism_y, $prism_z]
 constraints:
   ball_on_plate: {face_a: plate_shape/top, face_b: ball_shape, type: tangent}
   egg_on_dome: {face_a: dome_shape, face_b: egg_shape/egg_ball, type: tangent}
   pod_above_plate: {distance: 0.15, face_a: plate_shape/top, face_b: pod_shape/pod_bottom, to: closest, type: distance}
   blob_clear_of_plate: {face_a: plate_shape/top, face_b: blob_shape, minimum: 0.3, type: gap}
-  prism_on_plate: {face_a: plate_shape/top, face_b: prism_shape/prism_profile, type: tangent}

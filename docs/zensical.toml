@@ -27,7 +27,6 @@ nav = [
    "feature_meshing.md",
    "aerodynamics.md",
    "mass_properties.md",
-   "graph.md",
    "gui.md",
    {
      "Tutorials" = [

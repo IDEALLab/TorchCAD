@@ -459,8 +459,8 @@ def test_degenerate_normal_no_warning():
 
 
 def test_yaml_load_curves():
-    """Load examples/yaml/curves.yaml, verify curves parsed."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/curves.yaml")
+    """Load curves.yaml, verify curves parsed."""
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/curves.yaml")
     curves = prog._build_curves()
     assert len(curves) == 3
     assert "side_profile" in curves
@@ -469,7 +469,7 @@ def test_yaml_load_curves():
 
 def test_yaml_curve_properties():
     """Curve has correct control points and plane."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/curves.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/curves.yaml")
     curves = prog._build_curves()
 
     curve, plane, color = curves["side_profile"]

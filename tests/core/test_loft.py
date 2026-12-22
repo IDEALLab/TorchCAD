@@ -309,7 +309,7 @@ def test_loft_validation_invalid_axis():
 
 def test_loft_yaml_basic():
     """Test loft via YAML loading."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/loft_basic.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/loft_basic.yaml")
 
     points = torch.tensor(
         [
@@ -326,7 +326,7 @@ def test_loft_yaml_basic():
 
 def test_loft_yaml_sliding():
     """Test sliding loft via YAML loading."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/loft_sliding.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/loft_sliding.yaml")
 
     points = torch.tensor(
         [
@@ -343,7 +343,7 @@ def test_loft_yaml_sliding():
 
 def test_loft_yaml_rotating():
     """Test rotating loft via YAML loading."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/loft_rotating.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/loft_rotating.yaml")
 
     points = torch.tensor(
         [
@@ -525,7 +525,7 @@ def test_loft_scale_invalid_zero():
 
 def test_loft_scale_yaml():
     """Test tapered loft via YAML loading."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/loft_tapered.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/loft_tapered.yaml")
 
     # Center inside at base
     p_base = torch.tensor([[0.0, 0.0, 0.01]])
@@ -711,7 +711,7 @@ def test_loft_different_shapes_not_detected():
 def test_loft_same_shape_yaml():
     """Test same-shape detection works through YAML loading (same name for both ends)."""
     # loft_tapered.yaml uses shape_start: profile, shape_end: profile
-    prog = CADProgram.load_from_yaml("examples/core/yaml/loft_tapered.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/loft_tapered.yaml")
 
     prog._build_shapes()
     shape = prog._shape
@@ -728,7 +728,7 @@ def test_loft_same_shape_yaml():
 def test_loft_different_name_yaml():
     """Test same_shape is False when YAML uses different names (even if definitions match)."""
     # loft_rotating.yaml uses shape_start: square_base, shape_end: square_top
-    prog = CADProgram.load_from_yaml("examples/core/yaml/loft_rotating.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/loft_rotating.yaml")
 
     prog._build_shapes()
     shape = prog._shape

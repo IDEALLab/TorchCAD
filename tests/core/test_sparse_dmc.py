@@ -828,7 +828,8 @@ class TestManifoldDMC:
             os.path.dirname(__file__),
             "..",
             "..",
-            "examples",
+            "tests",
+            "programs",
             "core",
             "yaml",
             "revolve_complex.yaml",
@@ -869,7 +870,7 @@ class TestManifoldDMC:
         nm = _count_non_manifold_edges(F)
         assert nm == 0, f"Expected 0 non-manifold edges on L-shape, got {nm}"
 
-        # Also check watertight via mesh_metrics
+        # Also check watertight
         from torchcad.measure.metrics import _is_watertight
 
         assert _is_watertight(F), "L-shape mesh should be watertight"

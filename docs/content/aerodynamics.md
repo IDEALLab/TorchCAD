@@ -133,7 +133,7 @@ wing:
   twist: "$twist_root * (1 - smoothstep(0.0, $eta_blend_end, eta))"
 ```
 
-For advanced morphs where coefficients follow different schedules, the inline `upper_weights` / `lower_weights` / `leading_edge_weight` / `te_thickness` forms remain available. Each entry may be a number, tensor, callable, or `eta` expression. Every varying-section path is validated at build time for surface crossover and negative trailing-edge thickness. See `examples/aero/yaml/bwb_eta_wing.yaml` and `transport_bwb_eta_wing.yaml` for worked blended-wing-body planforms, and `examples/aero/bwb_eta_lipschitz_audit.py` for the ‖∇f‖ shell audit.
+For advanced morphs where coefficients follow different schedules, the inline `upper_weights` / `lower_weights` / `leading_edge_weight` / `te_thickness` forms remain available. Each entry may be a number, tensor, callable, or `eta` expression. Every varying-section path is validated at build time for surface crossover and negative trailing-edge thickness.
 
 ### camber_grid
 

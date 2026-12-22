@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .measure.moments import MassOverride
     from .mesh import MeshTimer
 
-Backend = Literal["skimage", "sparse-dmc", "octree"]
+Backend = Literal["octree", "sparse-dmc"]
 
 # Hook for named node calls (used by torchcad.compiler to record node outputs, "taps").
 # If set, Shape.__call__ of a named shape returns hook(shape, points, Shape._eval), and the hook
@@ -178,7 +178,6 @@ class Shape:
         timer: "MeshTimer | None" = None,
         spacing: float | None = None,
         surface: str | None = None,
-        backend: Backend | None = None,
     ):
         """
         Extract mesh using specified mesher.
@@ -187,12 +186,11 @@ class Shape:
             xyz_min: Bounding box minimum corner
             xyz_max: Bounding box maximum corner
             resolution: Grid resolution (default 64 if spacing is also None)
-            mesher: 'octree' (default), 'sparse-dmc' or 'skimage'
+            mesher: 'octree' (default) or 'sparse-dmc'
             device: Torch device for grid/SDF evaluation (default: shape's device or CPU)
             timer: Optional MeshTimer for phase profiling (sparse-dmc only)
             spacing: Cell size in model units instead of resolution
             surface: octree only: 'dmc' or 'dc' (None: 'dc')
-            backend: Deprecated name of mesher.
 
         Returns:
             MeshResult with lists of per-batch tensors
@@ -200,10 +198,7 @@ class Shape:
         Raises:
             ValueError: If mesher is unknown, or an option is given that it does not use
         """
-        from .mesh import renamed_mesher_args, sdf_to_mesh
-
-        mesher, _ = renamed_mesher_args("Shape.get_mesh", mesher, backend, field=False)
-        mesher = "octree" if mesher is None else mesher
+        from .mesh import sdf_to_mesh
 
         # Resolve device: explicit arg > shape's device > None (let backend decide)
         mesh_device = device if device is not None else self.device
@@ -315,7 +310,6 @@ class Shape:
         resolution: int = 64,
         mesher: Backend | None = None,
         origin: bool = True,
-        backend: Backend | None = None,
     ):
         """
         Extract mesh and display it using PyVista.
@@ -326,21 +320,12 @@ class Shape:
             xyz_min: Bounding box minimum corner (x, y, z)
             xyz_max: Bounding box maximum corner (x, y, z)
             resolution: Grid resolution (default 64)
-            mesher: 'skimage' or 'sparse-dmc' (REQUIRED)
+            mesher: 'octree' (default) or 'sparse-dmc'
             origin: If True, show origin reference planes (default: True)
-            backend: Deprecated name of mesher.
 
         Returns:
             PyVista plotter object
         """
-        from .mesh import renamed_mesher_args
-
-        mesher, _ = renamed_mesher_args("Shape.show", mesher, backend, field=False)
-        if mesher is None:
-            raise ValueError(
-                "mesher parameter is required. Use mesher='skimage' or 'sparse-dmc'."
-            )
-
         from .render.pyvista import render_shape
 
         return render_shape(

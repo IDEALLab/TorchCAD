@@ -27,7 +27,6 @@ pip install "torchcad[gui]"
 pip install "torchcad[meshing]"   # pyvista, matplotlib: visualize(), torchcad snapshot, VTU export
 pip install "torchcad[gui]"       # pyvista, pyvistaqt, PySide6, watchdog: the GUI
 pip install "torchcad[aero]"      # neuralfoil: aerodynamics
-pip install "torchcad[graph]"     # torch-geometric, pydot, matplotlib: graph format
 pip install "torchcad[import]"    # gmsh, point-cloud-utils, trimesh, rtree: STEP and STL import
 ```
 

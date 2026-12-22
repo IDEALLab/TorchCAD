@@ -19,7 +19,7 @@ from torchcad.program import CADProgram
 from torchcad.stdlib import sphere
 from torchcad.stdlib.operations.cable import cable, resolve_port_ref
 
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "core" / "yaml"
+EXAMPLES = Path(__file__).resolve().parents[2] / "tests" / "programs" / "core" / "yaml"
 CABLE_ROUTED = EXAMPLES / "cable_routed.yaml"
 ADD_PORT = EXAMPLES / "add_port.yaml"
 

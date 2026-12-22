@@ -162,7 +162,8 @@ def test_ruled_loft_min_equals_max_raises():
 def test_ruled_loft_from_yaml():
     yaml_path = (
         Path(__file__).parent.parent.parent
-        / "examples"
+        / "tests"
+        / "programs"
         / "core"
         / "yaml"
         / "ruled_loft_twist.yaml"

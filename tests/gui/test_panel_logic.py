@@ -22,7 +22,8 @@ from torchcad.gui.state import AppState
 
 YAML = (
     Path(__file__).resolve().parents[2]
-    / "examples"
+    / "tests"
+    / "programs"
     / "core"
     / "yaml"
     / "blend_union.yaml"

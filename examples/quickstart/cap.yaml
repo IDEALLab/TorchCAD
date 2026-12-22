@@ -1,6 +1,6 @@
 # cap.yaml
 bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
-         resolution: 32, batch_size: 1}
+         resolution: 128, batch_size: 1}
 shapes:
   block: {type: box, size: [1.4, 1.4, 0.4],
           center: [0.35, 0, 0]}

@@ -6,7 +6,7 @@ with output "f". It reads only local slots and consts:
 - slots n_args .. n_args+width-1: the columns of the current row of the item table.
 The item table is a constant [K, width] array (per item, the same for every thread
 and design). Params enter the body as args, so per-design values are computed
-in the body, per thread (user decision 2026-11-02).
+in the body, per thread.
 Codegen only (passes.split_uniform): body values that depend on params
 and the item only are computed once per (design, item) by the prologue kernel into a
 per-design item table in the param buffer. The main tape's loop then has n_hoisted > 0

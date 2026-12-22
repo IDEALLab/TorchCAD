@@ -208,5 +208,4 @@ constraints:
 - `prog.path_bending_energy("pull_out")` returns a differentiable smoothness measure (0 for a straight path), which
   you can add to your objective.
 
-Two programs to start from are `examples/core/yaml/box_past_post_swept.yaml` and
-`examples/core/yaml/pin_lift_swept.yaml`.
+`examples/bearing_block/bearing_block.yaml` is a complete program with a swept interference check.

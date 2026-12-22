@@ -23,8 +23,6 @@ import torch
 from torch import Tensor
 
 from .core import Backend, Shape, build_hook, cache_hook
-from .graph import graph_to_yaml, visualize_graph, yaml_to_graph
-from .graph import save_graph as _save_graph
 from .loader import (
     SHAPE_LOADERS,
     LoadContext,
@@ -35,7 +33,6 @@ from .loader import (
     load_yaml,
     substitute_params,
     validate_config,
-    validate_shapes,
 )
 from .measure.mass_report import MassReport
 from .measure.materials import resolve_shape_density
@@ -55,22 +52,11 @@ from .measure.moments import (
     override_to_moments,
     parse_mass_properties,
 )
-from .mesh import (
-    MeshResult,
-    check_mesher_options,
-    renamed_mesher_args,
-)
+from .mesh import MeshResult, check_mesher_options
 from .utils import tensorify_control_points, tensorify_shape_def
 
 if TYPE_CHECKING:
-    from torch_geometric.data import Data
-
     from .constraints import Residual
-    from .measure.intersection import (
-        IntersectionPathResult,
-        IntersectionResult,
-        SequenceIntersectionResult,
-    )
     from .measure.isocontour import IsocontourResult
     from .measure.overlap import OverlapIntegralResult, SweptOverlapSequenceResult
     from .measure.rasterize import RasterResult
@@ -328,11 +314,11 @@ class CADProgram:
 
     Example:
         >>> # Single body
-        >>> prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        >>> prog = CADProgram.load_from_yaml("sphere.yaml")
         >>> verts, faces = prog.mesh(xyz_min=(-2,-2,-2), xyz_max=(2,2,2))
         >>>
         >>> # Multi-body
-        >>> prog = CADProgram.load_from_yaml("examples/core/yaml/assembly.yaml")
+        >>> prog = CADProgram.load_from_yaml("assembly.yaml")
         >>> meshes = prog.mesh(xyz_min=(-2,-2,-2), xyz_max=(2,2,2))
         >>> # meshes = {"bracket": (verts, faces), "bolt": (verts, faces)}
         >>>
@@ -503,120 +489,6 @@ class CADProgram:
         params = _eval_binding_derived(config, params)
         return cls(config, params, yaml_path=path, device=device)
 
-    @classmethod
-    def load_from_graph(
-        cls, path_or_data: "str | Path | Data", device: torch.device | None = None
-    ) -> "CADProgram":
-        """
-        Load a CAD program from a PyG graph (.pt file or Data object).
-
-        The graph is converted to YAML config internally, then the normal
-        shape building process is used. Note that numeric parameters (radius,
-        size, etc.) are NOT preserved in graph format - placeholder values
-        are used.
-
-        Args:
-            path_or_data: Either:
-                - Path to .pt file containing a single Data object
-                - PyG Data object directly
-            device: PyTorch device for tensor creation (None = CPU, default)
-
-        Returns:
-            CADProgram instance ready for mesh extraction
-
-        Raises:
-            FileNotFoundError: If .pt file doesn't exist
-            ValueError: If graph is invalid
-
-        Example:
-            >>> # From file
-            >>> prog = CADProgram.load_from_graph("examples/core/graph/sphere.pt")
-            >>>
-            >>> # From Data object
-            >>> from torchcad.graph import yaml_to_graph, load_graphs
-            >>> graphs = load_graphs("dataset.pt")
-            >>> prog = CADProgram.load_from_graph(graphs[0])
-        """
-        # Handle Data object vs path
-        if isinstance(path_or_data, (str, Path)):
-            import torch
-
-            path = Path(path_or_data)
-            data = torch.load(path, weights_only=False)
-            # Handle both single Data and list of Data
-            if isinstance(data, list):
-                if len(data) == 0:
-                    raise ValueError(f"Empty graph list in {path}")
-                data = data[0]
-        else:
-            data = path_or_data
-
-        # Convert graph to YAML config
-        config = graph_to_yaml(data)
-
-        # Validate shapes before adding bounds (catches invalid GNN output)
-        validate_shapes(config)
-
-        # Add default bounds (required by CADProgram)
-        if "bounds" not in config:
-            config["bounds"] = {
-                "x": [-2.0, 2.0],
-                "y": [-2.0, 2.0],
-                "z": [-2.0, 2.0],
-                "resolution": 64,
-                "batch_size": 1,
-            }
-
-        return cls(config, config.get("params", {}), device=device)
-
-    def show_graph(self, show_attrs: bool = True) -> None:
-        """
-        Display the CAD program graph in a matplotlib popup window.
-
-        Converts the internal YAML config to a graph and renders it using
-        Graphviz, then displays in a matplotlib window.
-
-        Args:
-            show_attrs: Show axis/plane attributes in node labels
-
-        Example:
-            >>> prog = CADProgram.load_from_yaml("examples/core/yaml/difference.yaml")
-            >>> prog.show_graph()  # Opens matplotlib popup
-        """
-        from io import BytesIO
-
-        import matplotlib.image as mpimg
-        import matplotlib.pyplot as plt
-
-        data = yaml_to_graph(self.config)
-        png_bytes = visualize_graph(data, show_attrs=show_attrs, format="png")
-
-        img = mpimg.imread(BytesIO(png_bytes))
-        plt.figure(figsize=(12, 8))
-        plt.imshow(img)
-        plt.axis("off")
-        plt.tight_layout()
-        plt.show()
-
-    def save_graph(
-        self, path: str, show_attrs: bool = True, format: str = "pdf"
-    ) -> None:
-        """
-        Save the CAD program graph as an image file.
-
-        Args:
-            path: Output path (extension added based on format if not present)
-            show_attrs: Show axis/plane attributes in node labels
-            format: Output format ('pdf' or 'png')
-
-        Example:
-            >>> prog = CADProgram.load_from_yaml("examples/core/yaml/difference.yaml")
-            >>> prog.save_graph("my_shape_graph")  # Saves my_shape_graph.pdf
-            >>> prog.save_graph("my_shape_graph", format='png')  # Saves my_shape_graph.png
-        """
-        data = yaml_to_graph(self.config)
-        _save_graph(data, path, show_attrs=show_attrs, format=format)
-
     def save_mesh_image(
         self,
         mesh_result: MeshResult | dict[str, MeshResult],
@@ -650,8 +522,8 @@ class CADProgram:
                     PyVista only).
 
         Example:
-            >>> prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-            >>> mesh = prog.mesh(mesher='skimage')
+            >>> prog = CADProgram.load_from_yaml("sphere.yaml")
+            >>> mesh = prog.mesh()
             >>> prog.save_mesh_image(mesh, "sphere_iso.png", view='iso')
             >>> # Blender backend:
             >>> prog.save_mesh_image(mesh, "fig.png", backend='blender')
@@ -1038,7 +910,7 @@ class CADProgram:
             Shape object ready for evaluation
         """
         # Imports populate lazily (via _build_shapes); a direct call to a query
-        # method (intersection_min / overlap_volume / structural_properties /
+        # method (overlap_volume / structural_properties /
         # the sweep solves) can reach here before that ran. Resolve on demand so
         # dot-notation refs ('fus.shell') resolve regardless of entry point.
         if not self._imported_shapes and self.config.get("import"):
@@ -1059,14 +931,11 @@ class CADProgram:
         # Get shape definition and substitute parameters
         shape_def = deep_copy_config(shapes_config[shape_name])
         # Protect runtime-expression keys from param substitution — they
-        # contain SDF/span variables (x, y, z, eta) that _eval_param_expr can't
-        # handle. 'expression' (formula primitives) is always protected; a
-        # shape's loader can declare further raw args (e.g. cst_wing providers).
-        _raw_keys = {"expression"}
+        # contain variables (eta) that _eval_param_expr can't handle. A shape's
+        # loader declares them (e.g. cst_wing providers).
         _type = shape_def.get("type")
         _loader_peek = SHAPE_LOADERS.get(_type) if _type is not None else None
-        if _loader_peek is not None:
-            _raw_keys.update(_loader_peek.raw_expr_args)
+        _raw_keys = _loader_peek.raw_expr_args if _loader_peek is not None else ()
         _raw = {k: shape_def.pop(k) for k in _raw_keys if k in shape_def}
         shape_def = substitute_params(shape_def, self.params)
         shape_def.update(_raw)
@@ -1804,7 +1673,6 @@ class CADProgram:
         show: bool = True,
         origin: bool = True,
         color: str = "lightgrey",
-        backend: Backend | None = None,
     ):
         """
         Render the named path as N translucent snapshots of its bound shape.
@@ -1818,19 +1686,15 @@ class CADProgram:
             path_name: Name of an entry in the YAML ``paths:`` block.
             n_frames: Number of snapshots (default 8, minimum 2).
             resolution: Override the YAML's bounds.resolution. Default: use YAML value.
-            mesher: Mesher (default 'skimage').
+            mesher: 'octree' (default) or 'sparse-dmc'.
             show: Open interactive window if True (default True).
             origin: Draw origin reference planes (default True).
-            backend: Deprecated name of mesher.
 
         Returns:
             (pyvista.Plotter): PyVista plotter object.
         """
         from .render.path_animation import render_path
 
-        mesher, _ = renamed_mesher_args(
-            "CADProgram.visualize_path", mesher, backend, field=False
-        )
         paths = self._build_paths()
         if path_name not in paths:
             raise ValueError(
@@ -1848,115 +1712,10 @@ class CADProgram:
             self.xyz_max,
             resolution=res,
             n_frames=n_frames,
-            mesher=mesher or "skimage",
+            mesher=mesher or "octree",
             show=show,
             origin=origin,
             color=color,
-        )
-
-    def visualize_intersection_along_path(
-        self,
-        name_static: str,
-        name_moving: str,
-        path_name: str,
-        *,
-        resolution: int | None = None,
-        mesher: Backend | None = None,
-        show: bool = True,
-        origin: bool = True,
-        batch_idx: int = 0,
-        grid_size: int = 3,
-        n_t_inits: int = 5,
-        t_bounds: tuple[float, float] = (0.0, 1.0),
-        max_iters: int = 20,
-        tau: float = 0.01,
-        lam_init: float = 0.1,
-        tol: float = 5e-3,
-        backend: Backend | None = None,
-    ):
-        """
-        Render the worst-case overlap configuration of two shapes along a path.
-
-        Runs ``intersection_min_along_path`` internally and renders a single
-        still frame combining:
-        - the static body (opaque),
-        - the moving body at t = 0 (opaque) and t = 1 (translucent),
-        - the moving body at the worst-case t* (translucent, red if overlap,
-          green if clear),
-        - a marker at the worst-case point x*,
-        - a polyline through the moving body's centroid as t sweeps [0, 1],
-        - a text label with signed value and t*.
-
-        Args:
-            name_static: Static shape name in ``shapes:``.
-            name_moving: Moving shape name in ``shapes:``. The path's transform
-                is applied to this body.
-            path_name: Path name in ``paths:``.
-            resolution: Override the YAML's ``bounds.resolution``. Default: use
-                YAML value.
-            mesher: Mesher (default 'skimage').
-            show: If True, open the interactive window (default True).
-            origin: Draw origin reference planes (default True).
-            batch_idx: Which batch element to render (default 0).
-            grid_size (int): Forwarded to ``intersection_min_along_path``; see that method for details.
-            n_t_inits (int): Forwarded to ``intersection_min_along_path``; see that method for details.
-            t_bounds (tuple[float, float]): Forwarded to ``intersection_min_along_path``; see that method for details.
-            max_iters (int): Forwarded to ``intersection_min_along_path``; see that method for details.
-            tau (float): Forwarded to ``intersection_min_along_path``; see that method for details.
-            lam_init (float): Forwarded to ``intersection_min_along_path``; see that method for details.
-            tol (float): Forwarded to ``intersection_min_along_path``; see that method for details.
-            backend: Deprecated name of mesher.
-
-        Returns:
-            (pyvista.Plotter): PyVista plotter object.
-
-        Raises:
-            ValueError: If a referenced shape or path is not in the program.
-        """
-        from .render.intersection_path import render_intersection_along_path
-
-        mesher, _ = renamed_mesher_args(
-            "CADProgram.visualize_intersection_along_path", mesher, backend, field=False
-        )
-
-        shapes_config = self.config.get("shapes", {})
-        shape_static = self._build_single_shape(name_static, shapes_config)
-        shape_moving = self._build_single_shape(name_moving, shapes_config)
-
-        paths = self._build_paths()
-        if path_name not in paths:
-            raise ValueError(
-                f"Path '{path_name}' not defined in YAML. "
-                f"Available: {sorted(paths.keys())}"
-            )
-        path_obj, _shape_ref = paths[path_name]
-
-        result = self.intersection_min_along_path(
-            name_static,
-            name_moving,
-            path_name,
-            grid_size=grid_size,
-            n_t_inits=n_t_inits,
-            t_bounds=t_bounds,
-            max_iters=max_iters,
-            tau=tau,
-            lam_init=lam_init,
-            tol=tol,
-        )
-
-        res = resolution if resolution is not None else self.resolution
-        return render_intersection_along_path(
-            shape_static,
-            shape_moving,
-            path_obj,
-            result,
-            self.xyz_min,
-            self.xyz_max,
-            resolution=res,
-            mesher=mesher or "skimage",
-            show=show,
-            origin=origin,
-            batch_idx=batch_idx,
         )
 
     def mesh(
@@ -1968,7 +1727,6 @@ class CADProgram:
         spacing: float | None = None,
         backend: str | None = None,
         surface: str | None = None,
-        field_backend: str | None = None,
     ):
         """
         Extract mesh from the CAD program.
@@ -1977,7 +1735,7 @@ class CADProgram:
         most one); if neither is given, the YAML bounds resolution is used.
 
         Args:
-            mesher: 'octree' (default: all bodies and designs in one call), 'sparse-dmc' or 'skimage'.
+            mesher: 'octree' (default: all bodies and designs in one call) or 'sparse-dmc'.
             bodies: Which multi-body outputs to mesh. 'render' (default) meshes
                 only the YAML ``render`` subset (all output bodies if ``render``
                 is absent), skipping measure/optimization-only bodies. 'all'
@@ -1986,11 +1744,9 @@ class CADProgram:
             resolution: Grid resolution, overrides the YAML bounds resolution.
             spacing: Cell size in model units, instead of resolution.
             backend: How the field is evaluated: "compiled", "eager", or None
-                for the default (as in __call__). A mesher name here is the old spelling of
-                mesher= (deprecated, warns).
+                for the default (as in __call__).
             surface: mesher 'octree' only: 'dmc' or 'dc' (dual contouring, sharp edges; None: 'dc').
                 The octree mesher meshes all selected bodies and designs in one call.
-            field_backend: Deprecated name of backend.
 
         Returns:
             (MeshResult | dict[str, MeshResult]): Single-body output returns a
@@ -1998,12 +1754,9 @@ class CADProgram:
                 keyed by body name.
 
         Raises:
-            ValueError: If bodies is not 'render'/'all', or an option is given that the mesher
-                does not use (surface: octree only; timer: sparse-dmc only).
+            ValueError: If bodies is not 'render'/'all', the mesher is unknown, or an option is given
+                that it does not use (surface: octree only; timer: sparse-dmc only).
         """
-        mesher, backend = renamed_mesher_args(
-            "CADProgram.mesh", mesher, backend, field_backend
-        )
         mesher = "octree" if mesher is None else mesher
         check_mesher_options(mesher, surface, timer)
         resolution, spacing = self._grid_size(resolution, spacing)
@@ -2074,7 +1827,8 @@ class CADProgram:
         """Sharp-edge mesh with labels: triangles per CAD face, sharp edges as ordered curves, corners.
 
         Runs torchcad.sharp (extract -> build -> improve) once for every body and design (each body x design a
-        slot, as the batched DMC), then drops unused nodes and builds the labels. Not differentiable. The grid
+        slot, as the batched DMC), then drops unused nodes and builds the labels. With grad enabled and params that
+        carry grad, the vertices carry the shape velocity (each node follows the faces of its triangles). The grid
         size works as in mesh().
 
         Args:
@@ -2114,7 +1868,6 @@ class CADProgram:
         bodies: str = "render",
         resolution: int | None = None,
         backend: str | None = None,
-        field_backend: str | None = None,
     ):
         """
         Extract a tet mesh of the CAD program by isosurface stuffing.
@@ -2129,7 +1882,6 @@ class CADProgram:
                 bodies if ``render`` is absent). 'all' meshes every output body.
             resolution: Cells across the largest bounds extent, instead of spacing.
             backend: Field evaluation, as in mesh.
-            field_backend: Deprecated name of backend.
 
         Returns:
             Single body: VolumeMeshResult
@@ -2138,9 +1890,6 @@ class CADProgram:
         Raises:
             ValueError: If bodies is not 'render'/'all'
         """
-        _, backend = renamed_mesher_args(
-            "CADProgram.volume_mesh", None, backend, field_backend
-        )
         resolution, spacing = self._grid_size(resolution, spacing)
         return self._for_bodies(
             bodies,
@@ -2163,7 +1912,6 @@ class CADProgram:
         generator: torch.Generator | None = None,
         bodies: str = "render",
         backend: str | None = None,
-        field_backend: str | None = None,
     ):
         """
         Sample surface points of the CAD program, about one per spacing^2 of area.
@@ -2182,7 +1930,6 @@ class CADProgram:
                 bodies if ``render`` is absent). 'all' samples every output body.
             backend: Field evaluation, as in mesh. Batched programs (B > 1) query each design at
                 its own points, which the compiled kernel does not take: they run eager.
-            field_backend: Deprecated name of backend.
 
         Returns:
             Single body: PointCloudResult
@@ -2191,9 +1938,6 @@ class CADProgram:
         Raises:
             ValueError: If bodies is not 'render'/'all'
         """
-        _, backend = renamed_mesher_args(
-            "CADProgram.point_cloud", None, backend, field_backend
-        )
         resolution, spacing = self._grid_size(resolution, spacing)
         return self._for_bodies(
             bodies,
@@ -2331,23 +2075,23 @@ class CADProgram:
 
         Example:
             # Single-body with mesh
-            mesh = prog.mesh(mesher='skimage')
+            mesh = prog.mesh()
             prog.visualize(mesh, origin=True, color='red')
 
             # Mesh + interactive SDF slice
-            mesh = prog.mesh(mesher='skimage')
+            mesh = prog.mesh()
             prog.visualize(mesh, sdf_slice='xy')
 
             # Slice only (no mesh needed)
             prog.visualize(sdf_slice='xy')
 
             # Mesh + isocontour overlay
-            mesh = prog.mesh(mesher='skimage')
+            mesh = prog.mesh()
             contours = prog.isocontour(plane='xz', stations=[0.0, 0.5, 1.0], normal_mode='in_plane')
             prog.visualize(mesh, isocontour=contours, isocontour_normals=True)
 
             # Multi-body
-            meshes = prog.mesh(mesher='skimage')
+            meshes = prog.mesh()
             prog.visualize(meshes, colors={'bracket': 'blue', 'bolt': 'green'})
 
             # With batch selection
@@ -2412,7 +2156,7 @@ class CADProgram:
             raise ValueError(
                 "visualize() requires a mesh for non-box shapes.\n\n"
                 "Usage:\n"
-                "  mesh = prog.mesh(mesher='skimage')\n"
+                "  mesh = prog.mesh()\n"
                 "  prog.visualize(mesh)                     # mesh only\n"
                 "  prog.visualize(mesh, sdf_slice='xy')     # mesh + SDF slice\n"
                 "  prog.visualize(raster_slice='xy')        # B/W raster only\n"
@@ -2483,7 +2227,7 @@ class CADProgram:
                 raise TypeError(
                     "visualize() expects MeshResult, not raw (verts, faces) tuple.\n\n"
                     "Correct usage:\n"
-                    "  mesh = prog.mesh(mesher='skimage')\n"
+                    "  mesh = prog.mesh()\n"
                     "  prog.visualize(mesh)"
                 )
 
@@ -2500,7 +2244,7 @@ class CADProgram:
                     f"visualize() expects MeshResult or Dict[str, MeshResult], "
                     f"got {type(mesh_or_meshes).__name__}.\n\n"
                     f"Correct usage:\n"
-                    f"  mesh = prog.mesh(mesher='skimage')\n"
+                    f"  mesh = prog.mesh()\n"
                     f"  prog.visualize(mesh)"
                 )
 
@@ -2854,20 +2598,20 @@ class CADProgram:
 
         Examples:
             >>> # Single body
-            >>> prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-            >>> mesh = prog.mesh(mesher='skimage')
+            >>> prog = CADProgram.load_from_yaml("sphere.yaml")
+            >>> mesh = prog.mesh()
             >>> volume = prog.compute_volume(mesh)
             >>> print(volume)  # tensor(33.5103) for r=2 sphere
 
             >>> # Multi-body
-            >>> prog = CADProgram.load_from_yaml("examples/core/yaml/assembly.yaml")
-            >>> meshes = prog.mesh(mesher='skimage')
+            >>> prog = CADProgram.load_from_yaml("assembly.yaml")
+            >>> meshes = prog.mesh()
             >>> volumes = prog.compute_volume(meshes)
             >>> print(volumes)  # {'bracket': tensor(4.0), 'bolt': tensor(0.113)}
 
             >>> # Batched
             >>> prog_batch = prog.with_params(radius=torch.linspace(1.0, 2.0, 10))
-            >>> meshes = prog_batch.mesh(mesher='skimage')
+            >>> meshes = prog_batch.mesh()
             >>> volumes = prog_batch.compute_volume(meshes)
             >>> print(volumes.shape)  # torch.Size([10])
         """
@@ -2975,8 +2719,8 @@ class CADProgram:
 
         Examples:
             >>> # Single body
-            >>> prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-            >>> mesh = prog.mesh(mesher='skimage')
+            >>> prog = CADProgram.load_from_yaml("sphere.yaml")
+            >>> mesh = prog.mesh()
             >>> area = prog.compute_surface_area(mesh)
             >>> print(area)  # tensor(50.265) for r=2 sphere
 
@@ -2986,7 +2730,7 @@ class CADProgram:
 
             >>> # Batched
             >>> prog_batch = prog.with_params(radius=torch.linspace(1.0, 2.0, 10))
-            >>> meshes = prog_batch.mesh(mesher='skimage')
+            >>> meshes = prog_batch.mesh()
             >>> areas = prog_batch.compute_surface_area(meshes)
             >>> print(areas.shape)  # torch.Size([10])
         """
@@ -3259,7 +3003,6 @@ class CADProgram:
         shapes: list[str] | None = None,
         resolution: int | None = None,
         mesher: Backend | None = None,
-        backend: Backend | None = None,
     ) -> MassReport:
         """Aggregate mass/CG/inertia for every "massive part" in the program.
 
@@ -3287,8 +3030,7 @@ class CADProgram:
             resolution: Mesh grid resolution for parts that need meshing.
                 Defaults to the program's ``bounds.resolution`` (same
                 fallback as ``mesh()``).
-            mesher: ``'skimage'`` or ``'sparse-dmc'`` (default) mesher.
-            backend: Deprecated name of mesher.
+            mesher: 'sparse-dmc' (default) or 'octree'.
 
         Returns:
             A ``MassReport`` with per-part and total ``Moments`` (world
@@ -3309,9 +3051,6 @@ class CADProgram:
                 or if an imported sub-program's batch_size/device diverges
                 from the parent's.
         """
-        mesher, _ = renamed_mesher_args(
-            "CADProgram.mass_properties", mesher, backend, field=False
-        )
         mesher = "sparse-dmc" if mesher is None else mesher
         densities = dict(self.shape_densities)
         overrides = dict(self.mass_property_overrides)
@@ -3344,7 +3083,7 @@ class CADProgram:
 
         all_parts = set(densities) | set(overrides)
 
-        # Double-count guard (USER DECISION: hard error): a massive node
+        # Double-count guard (hard error): a massive node
         # whose config subtree (its `shape`/`shapes` refs, recursively --
         # i.e. everything it's BUILT FROM) contains another massive node
         # means the same physical material is counted twice when
@@ -3735,7 +3474,7 @@ class CADProgram:
             # themselves stay raw/signed (their contract: composable via
             # plain addition, no sign-fixing -- see their docstrings); the
             # part-measurement level is where "is this a valid solid" is a
-            # meaningful question. USER DECISION: hard error, not a
+            # meaningful question: hard error, not a
             # best-effort abs()/warning (the audit found mesh_summary's
             # abs()-based volume alongside signed, un-abs'd inertia was
             # already a self-inconsistent result for a reversed mesh).
@@ -4200,8 +3939,7 @@ class CADProgram:
     ) -> "SweptOverlapSequenceResult":
         """Sequence-aware swept CHOMP overlap for one disassembly step.
 
-        CHOMP (depth / overlap-volume) counterpart of the deprecated
-        ``intersection_min_along_sequence``. Paths declared in ``paths:`` form a
+        CHOMP (depth / overlap-volume) cost. Paths declared in ``paths:`` form a
         disassembly sequence in YAML order. For the active step, every other body
         is posed by its place in that sequence and the active body is swept along
         ``active_path``, all in a single batched solve:
@@ -4470,92 +4208,13 @@ class CADProgram:
             bodies=static_names, value=value, t_worst=t_fill
         )
 
-    def intersection_min(
-        self,
-        name_a: str,
-        name_b: str,
-        *,
-        mode: str | None = None,
-        softmin_beta: float = 50.0,
-        bounds: dict | None = None,
-        x_init: Tensor | None = None,
-        grid_size: int = 3,
-        max_iters: int = 15,
-        tau: float = 0.01,
-        lam_init: float = 0.1,
-        tol: float = 5e-3,
-    ) -> "IntersectionResult":
-        """Find x* minimizing max(SDF_A(x), SDF_B(x)) between two named shapes.
-
-        The returned value is signed: negative = the two shapes overlap (its
-        magnitude is roughly the deepest mutual penetration), positive = the
-        shapes are clear (its magnitude is roughly half the closest-approach
-        gap). Inner solve uses damped Newton on a bias-corrected smooth-max
-        with a ``grid_size**3`` multi-restart over the bounds; see
-        ``sdf_intersection_min`` for details.
-
-        Args:
-            name_a: First shape name
-            name_b: Second shape name
-            mode: restart-reduction mode, REQUIRED (no default): 'hard' / 'soft'
-                / 'hybrid'. See ``sdf_intersection_min`` for the trade-offs.
-            softmin_beta: softmax sharpness for soft/hybrid (default 50.0).
-            bounds: Evaluation domain ``{x: [min, max], y: ..., z: ...}``.
-                Defaults to program bounds.
-            x_init: [B, 3] optional warm-start; added as an extra restart on
-                top of the grid (e.g., previous outer-step's x*).
-            grid_size: Cells per axis in the restart grid (default 3 → 27 inits).
-            max_iters: Maximum LM iterations (default 15)
-            tau: Smooth-max scale (default 0.01)
-            lam_init: Initial Levenberg-Marquardt damping (default 0.1)
-            tol: Per-batch convergence threshold on gradient norm (default 5e-3)
-
-        Returns:
-            IntersectionResult with point [B, 3], value [B], converged [B] bool
-
-        Raises:
-            ValueError: If shape name not found
-        """
-        from .measure.intersection import sdf_intersection_min
-
-        shapes_config = self.config.get("shapes", {})
-        shape1 = self._build_single_shape(name_a, shapes_config)
-        shape2 = self._build_single_shape(name_b, shapes_config)
-
-        b = bounds if bounds is not None else self.config.get("bounds", {})
-        bounds_min = torch.tensor(
-            [b["x"][0], b["y"][0], b["z"][0]],
-            dtype=torch.float32,
-            device=self._build_device(),
-        )
-        bounds_max = torch.tensor(
-            [b["x"][1], b["y"][1], b["z"][1]],
-            dtype=torch.float32,
-            device=self._build_device(),
-        )
-
-        return sdf_intersection_min(
-            shape1,
-            shape2,
-            bounds_min,
-            bounds_max,
-            mode=mode,
-            softmin_beta=softmin_beta,
-            x_init=x_init,
-            grid_size=grid_size,
-            max_iters=max_iters,
-            tau=tau,
-            lam_init=lam_init,
-            tol=tol,
-        )
-
     def evaluate_constraints(self, constraints="all") -> dict[str, "Residual"]:
         """The rows of the face constraints the YAML declares (`constraints:`), at the program's params.
 
         Each Residual has equalities (B, k), want == 0, and inequalities (B, m), want <= 0, in the params' float
         type with the graph to every param, plus the detached points where they were measured and the resolved
         face paths. B = bounds.batch_size. What to optimize, and how, is up to the caller. The types, their keys
-        and the column order of their rows: docs/content/constraint_decisions.md. Entries of `type: interference`
+        and the column order of their rows: docs/content/constraints.md. Entries of `type: interference`
         are not evaluated here.
 
         After them, one automatic row "within bounds" over the bodies whose faces they read: inequality (B, 1) =
@@ -4665,109 +4324,6 @@ class CADProgram:
             inside=inside,
         )
 
-    def intersection_min_along_path(
-        self,
-        name_static: str,
-        name_moving: str,
-        path_name: str,
-        *,
-        mode: str | None = None,
-        softmin_beta: float = 50.0,
-        bounds: dict | None = None,
-        grid_size: int = 3,
-        n_t_inits: int = 5,
-        t_bounds: tuple[float, float] = (0.0, 1.0),
-        max_iters: int = 20,
-        tau: float = 0.01,
-        lam_init: float = 0.1,
-        tol: float = 5e-3,
-    ) -> "IntersectionPathResult":
-        """Worst-case overlap between a static shape and a path-swept shape.
-
-        Sweeps ``name_moving`` along the named path for t ∈ [0, 1] and finds
-        the position and time at which it most deeply overlaps the static
-        ``name_static``. Returns signed value (negative = overlap, positive =
-        clear) along with the worst-case (x*, t*).
-
-        Solver is 4-D damped Newton on (x, y, z, t) with a per-axis
-        trust-region step cap keeping the search inside the bounds box × [0, 1].
-        Restart grid is ``grid_size**3 * n_t_inits`` (default 27 × 5 = 135);
-        see ``sdf_intersection_min_along_path`` for details.
-
-        Args:
-            name_static: Static shape name in ``shapes:``.
-            name_moving: Moving shape name in ``shapes:``. Need not be the
-                same as the path's bound shape (the path here is used only for
-                its transform; we apply it to ``name_moving`` directly).
-            path_name: Path name in ``paths:``.
-            mode: restart-reduction mode, REQUIRED (no default): 'hard' / 'soft'
-                / 'hybrid'. See ``sdf_intersection_min``.
-            softmin_beta: softmax sharpness for soft/hybrid (default 50.0).
-            bounds: xyz evaluation domain ``{x: [min, max], y: ..., z: ...}``.
-                Defaults to program bounds.
-            grid_size: cells per xyz axis (default 3 → 27 xyz inits).
-            n_t_inits: number of t-values in the restart grid (default 5).
-            t_bounds: ``(t_lo, t_hi)`` parameter range to search (default ``(0.0, 1.0)``).
-            max_iters: LM iteration cap (default 20).
-            tau: smooth-max scale (default 0.01).
-            lam_init: initial LM damping (default 0.1).
-            tol: per-restart gradient-norm convergence threshold (default 5e-3).
-
-        Returns:
-            ``IntersectionPathResult`` with point [B, 3], t [B], value [B],
-            converged [B].
-
-        Raises:
-            ValueError: if a referenced shape or path is not in the program.
-        """
-        warnings.warn(
-            "prog.intersection_min_along_path is deprecated and will be removed; use the deepest point and its path time of a `type: interference` entry with `path:` (Residual.points, Residual.times) instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from .measure.intersection import sdf_intersection_min_along_path
-
-        shapes_config = self.config.get("shapes", {})
-        shape_static = self._build_single_shape(name_static, shapes_config)
-        shape_moving = self._build_single_shape(name_moving, shapes_config)
-
-        paths = self._build_paths()
-        if path_name not in paths:
-            raise ValueError(
-                f"Path '{path_name}' not defined in YAML. "
-                f"Available: {sorted(paths.keys())}"
-            )
-        path_obj, _shape_ref = paths[path_name]
-
-        b = bounds if bounds is not None else self.config.get("bounds", {})
-        bounds_min = torch.tensor(
-            [b["x"][0], b["y"][0], b["z"][0]],
-            dtype=torch.float32,
-            device=self._build_device(),
-        )
-        bounds_max = torch.tensor(
-            [b["x"][1], b["y"][1], b["z"][1]],
-            dtype=torch.float32,
-            device=self._build_device(),
-        )
-
-        return sdf_intersection_min_along_path(
-            shape_static,
-            shape_moving,
-            path_obj,
-            bounds_min,
-            bounds_max,
-            mode=mode,
-            softmin_beta=softmin_beta,
-            grid_size=grid_size,
-            n_t_inits=n_t_inits,
-            t_bounds=t_bounds,
-            max_iters=max_iters,
-            tau=tau,
-            lam_init=lam_init,
-            tol=tol,
-        )
-
     def _pose_shape_along(self, shape: "Shape", path_obj, t: float) -> "Shape":
         """Pose a shape rigidly at parameter ``t`` of ``path_obj``.
 
@@ -4784,139 +4340,6 @@ class CADProgram:
         if axis is not None and angle is not None:
             posed = rotate(posed, axis, angle)
         return translate(posed, translation)
-
-    def intersection_min_along_sequence(
-        self,
-        active_path: str,
-        *,
-        mode: str | None = None,
-        softmin_beta: float = 50.0,
-        bounds: dict | None = None,
-        grid_size: int = 3,
-        n_t_inits: int = 5,
-        max_iters: int = 20,
-        tau: float = 0.01,
-        lam_init: float = 0.1,
-        tol: float = 5e-3,
-    ) -> "SequenceIntersectionResult":
-        """Sequence-aware worst-case overlap for one disassembly step.
-
-        Paths declared in ``paths:`` form a disassembly sequence in YAML order.
-        For the active step, every body is posed by its position in that
-        sequence and checked against the swept active body in a single batched
-        solve:
-
-        - bodies of paths declared **before** the active path are held at their
-          own ``t = 1`` (already removed / at the end of their extraction),
-        - bodies of paths declared **after** are held at ``t = 0`` (not yet moved),
-        - output bodies not moved by any path are static at their placed pose,
-        - the active body sweeps along its path for ``t`` in ``[0, 1]``.
-
-        The result is batched over those static bodies (one entry each), left
-        unaggregated so the caller picks the reduction.
-
-        Args:
-            active_path: Name of the path being extracted (in ``paths:``).
-            mode: restart-reduction mode, REQUIRED (no default): 'hard' / 'soft'
-                / 'hybrid'. See ``sdf_intersection_min``.
-            softmin_beta: softmax sharpness for soft/hybrid (default 50.0).
-            bounds: xyz evaluation domain; defaults to program bounds.
-            grid_size (int): solver knob, forwarded to the batched path-sweep solver.
-            n_t_inits (int): solver knob, forwarded to the batched path-sweep solver.
-            max_iters (int): solver knob, forwarded to the batched path-sweep solver.
-            tau (float): solver knob, forwarded to the batched path-sweep solver.
-            lam_init (float): solver knob, forwarded to the batched path-sweep solver.
-            tol (float): solver knob, forwarded to the batched path-sweep solver.
-
-        Returns:
-            ``SequenceIntersectionResult`` batched over the static bodies. Empty
-            (no ``bodies``) when the active body has no other bodies to hit.
-
-        Raises:
-            ValueError: if ``active_path`` is not defined in ``paths:``.
-        """
-        from .measure.intersection import (
-            SequenceIntersectionResult,
-            sdf_intersection_min_along_sequence,
-        )
-
-        shapes_config = self.config.get("shapes", {})
-        paths = self._build_paths()
-        if active_path not in paths:
-            raise ValueError(
-                f"Path '{active_path}' not defined in YAML. "
-                f"Available: {sorted(paths.keys())}"
-            )
-
-        order = list(paths.keys())
-        active_index = order.index(active_path)
-        active_obj, active_ref = paths[active_path]
-        active_shape = self._build_single_shape(active_ref, shapes_config)
-        moved_refs = {ref for _path, ref in paths.values()}
-
-        static_names: list[str] = []
-        static_shapes: list[Shape] = []
-        # Other path bodies, posed by sequence order (before → t=1, after → t=0).
-        for index, name in enumerate(order):
-            if name == active_path:
-                continue
-            path_obj, ref = paths[name]
-            shape = self._build_single_shape(ref, shapes_config)
-            if index < active_index:
-                shape = self._pose_shape_along(shape, path_obj, 1.0)
-            static_shapes.append(shape)
-            static_names.append(ref)
-        # Output bodies not moved by any path: static at their placed pose.
-        for ref in self._output_refs():
-            if ref in moved_refs:
-                continue
-            static_shapes.append(self._build_single_shape(ref, shapes_config))
-            static_names.append(ref)
-
-        empty = torch.empty(0, device=self._build_device())
-        if not static_shapes:
-            return SequenceIntersectionResult(
-                bodies=[],
-                point=empty.reshape(0, 3),
-                t=empty,
-                value=empty,
-                converged=empty.to(torch.bool),
-            )
-
-        b = bounds if bounds is not None else self.config.get("bounds", {})
-        bounds_min = torch.tensor(
-            [b["x"][0], b["y"][0], b["z"][0]],
-            dtype=torch.float32,
-            device=self._build_device(),
-        )
-        bounds_max = torch.tensor(
-            [b["x"][1], b["y"][1], b["z"][1]],
-            dtype=torch.float32,
-            device=self._build_device(),
-        )
-
-        result = sdf_intersection_min_along_sequence(
-            active_shape,
-            active_obj,
-            static_shapes,
-            bounds_min,
-            bounds_max,
-            mode=mode,
-            softmin_beta=softmin_beta,
-            grid_size=grid_size,
-            n_t_inits=n_t_inits,
-            max_iters=max_iters,
-            tau=tau,
-            lam_init=lam_init,
-            tol=tol,
-        )
-        return SequenceIntersectionResult(
-            bodies=static_names,
-            point=result.point,
-            t=result.t,
-            value=result.value,
-            converged=result.converged,
-        )
 
     def _output_refs(self) -> list[str]:
         """Shape refs exposed by the ``output:`` block (dict values / list / str)."""

@@ -18,7 +18,7 @@ EDGE_SUFFIX, CORNER_SUFFIX, PICK_SUFFIX = "::edges", "::corners", "::pick"
 SUFFIXES = (EDGE_SUFFIX, CORNER_SUFFIX, PICK_SUFFIX)
 EDGE_RGB = (0, 0, 0)  # sharp edges, tangent seams and corners, unlit so they stay black
 PICK_RGB = (222, 140, 60)  # calm orange
-# The meshedge prototype's palette, a bit less saturated and lighter; cycled for more faces.
+# Face colors, cycled for more faces.
 PALETTE = [
     "#CAC7B8",
     "#D7CBC1",

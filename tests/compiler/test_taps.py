@@ -2,8 +2,8 @@
 
 1. Taps (leaves and nodes) and bodies bit-identical to the eager node outputs (taps_small, lidar_module).
 2. Leaf identity: b and b_copy share one value after CSE, both names stay.
-3. Margins and burial from taps (torch) bit-identical to the constraint-training-lab faces.py
-   formula in eager (copied below); gradients at parity with eager autograd.
+3. Margins and burial from taps (torch) bit-identical to the reference
+   formula in eager (below); gradients at parity with eager autograd.
 4. A new tap set does not re-trace; a param change does not recompile.
 5. Loop and iterate instructions still appear with taps requested (cst, coldplate).
 6. Errors: ambiguous name, margin through blend_union.
@@ -52,7 +52,7 @@ def leaves_of(values: dict[str, Tensor]) -> dict[str, Tensor]:
     return {k: v.clone().requires_grad_(True) for k, v in values.items()}
 
 
-# ---- eager reference: constraint-training-lab cad/faces.py, copied (re-evaluates each child per node) ----
+# ---- eager reference (re-evaluates each child per node) ----
 
 
 def ref_node_margins(

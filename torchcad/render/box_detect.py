@@ -90,11 +90,7 @@ def extract_boxes(
     resolved: dict[str, dict[str, Any]] = {}
     for name, raw_def in shapes_config.items():
         sdef = deep_copy_config(raw_def)
-        # Protect expression key (same as program.py does)
-        expr = sdef.pop("expression", None)
         sdef = substitute_params(sdef, params)
-        if expr is not None:
-            sdef["expression"] = expr
         sdef = tensorify_shape_def(sdef, batch_size=batch_size)
         resolved[name] = sdef
 

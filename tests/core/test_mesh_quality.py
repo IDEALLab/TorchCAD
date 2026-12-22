@@ -28,8 +28,8 @@ from torchcad import CADProgram
 @pytest.mark.slow
 def test_sphere_flux_near_zero():
     """Watertight sphere mesh should have flux ~0."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     area, flux = prog.compute_surface_area(mesh, return_flux=True)
 
@@ -44,8 +44,8 @@ def test_sphere_flux_near_zero():
 @pytest.mark.slow
 def test_box_flux_near_zero():
     """Watertight box mesh should have flux ~0."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     area, flux = prog.compute_surface_area(mesh, return_flux=True)
 
@@ -68,13 +68,13 @@ def test_clipped_sphere_has_nonzero_flux():
     Note: Symmetric clipping can have zero flux due to cancellation,
     so we use an off-center sphere.
     """
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Move sphere to edge of bounds for asymmetric clipping
     prog = prog.with_params(
         radius=torch.tensor([[1.0]]), center_x=torch.tensor([[1.5]])
     )
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     area, flux = prog.compute_surface_area(mesh, return_flux=True)
 
@@ -92,14 +92,14 @@ def test_asymmetric_clip_has_nonzero_flux():
     Note: Symmetric clipping can have zero flux due to cancellation.
     This test uses an off-center sphere to create asymmetric clipping.
     """
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Move sphere center so it's clipped asymmetrically by bounds [-2, 2]
     # Sphere at (1.5, 0, 0) with radius=1 will be clipped on one side
     prog = prog.with_params(
         radius=torch.tensor([[1.5]]), center_x=torch.tensor([[1.5]])
     )
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     from torchcad.measure.metrics import _compute_surface_area_and_flux_from_mesh
 
@@ -121,8 +121,8 @@ def test_asymmetric_clip_has_nonzero_flux():
 @pytest.mark.slow
 def test_sphere_is_watertight():
     """Properly meshed sphere should be watertight."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     assert prog.is_watertight(mesh) is True
 
@@ -130,8 +130,8 @@ def test_sphere_is_watertight():
 @pytest.mark.slow
 def test_box_is_watertight():
     """Properly meshed box should be watertight."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     assert prog.is_watertight(mesh) is True
 
@@ -139,11 +139,11 @@ def test_box_is_watertight():
 @pytest.mark.slow
 def test_clipped_sphere_not_watertight():
     """Sphere clipped by meshing bounds should not be watertight."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Make sphere radius=3 but keep bounds at [-2, 2], clipping the sphere
     prog = prog.with_params(radius=torch.tensor([[3.0]]))
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     assert prog.is_watertight(mesh) is False
 
@@ -151,11 +151,11 @@ def test_clipped_sphere_not_watertight():
 @pytest.mark.slow
 def test_large_sphere_clipped_not_watertight():
     """Sphere larger than bounds should not be watertight."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Make sphere radius=3 but bounds are [-2, 2]
     prog = prog.with_params(radius=torch.tensor([[3.0]]))
-    mesh = prog.mesh(mesher="skimage")
+    mesh = prog.mesh(mesher="octree")
 
     assert prog.is_watertight(mesh) is False
 
@@ -168,8 +168,8 @@ def test_large_sphere_clipped_not_watertight():
 @pytest.mark.slow
 def test_return_flux_false_returns_scalar():
     """With return_flux=False, compute_surface_area returns just area."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     result = prog.compute_surface_area(mesh, return_flux=False)
 
@@ -180,8 +180,8 @@ def test_return_flux_false_returns_scalar():
 @pytest.mark.slow
 def test_return_flux_true_returns_tuple():
     """With return_flux=True, compute_surface_area returns (area, flux) tuple."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     result = prog.compute_surface_area(mesh, return_flux=True)
 
@@ -200,8 +200,8 @@ def test_return_flux_true_returns_tuple():
 @pytest.mark.slow
 def test_flux_gradient_flows():
     """Flux should be differentiable w.r.t. vertex positions."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
-    mesh = prog.mesh(mesher="skimage")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
+    mesh = prog.mesh(mesher="octree")
 
     # Enable gradients on vertices
     mesh.vertices[0].requires_grad = True
@@ -221,13 +221,13 @@ def test_flux_gradient_flows():
 @pytest.mark.slow
 def test_batched_flux():
     """Flux computation should work with batched parameters."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # Note: with_params requires [B, K] shape tensors
     radii = torch.tensor([[0.5], [0.8], [1.0]])
     prog_batch = prog.with_params(radius=radii)
 
-    meshes = prog_batch.mesh(mesher="skimage")
+    meshes = prog_batch.mesh(mesher="octree")
     areas, fluxes = prog_batch.compute_surface_area(meshes, return_flux=True)
 
     assert areas.shape == (3,)
@@ -242,12 +242,12 @@ def test_batched_flux():
 @pytest.mark.slow
 def test_batched_is_watertight():
     """is_watertight should work with batched parameters."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     radii = torch.tensor([[0.5], [0.8], [1.0]])
     prog_batch = prog.with_params(radius=radii)
 
-    meshes = prog_batch.mesh(mesher="skimage")
+    meshes = prog_batch.mesh(mesher="octree")
     results = prog_batch.is_watertight(meshes)
 
     assert isinstance(results, list)
@@ -263,9 +263,9 @@ def test_batched_is_watertight():
 @pytest.mark.slow
 def test_multi_body_flux():
     """Flux computation should work with multi-body assemblies."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box_and_sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box_and_sphere.yaml")
 
-    meshes = prog.mesh(mesher="skimage")
+    meshes = prog.mesh(mesher="octree")
     areas, fluxes = prog.compute_surface_area(meshes, return_flux=True)
 
     assert isinstance(areas, dict)
@@ -280,9 +280,9 @@ def test_multi_body_flux():
 @pytest.mark.slow
 def test_multi_body_is_watertight():
     """is_watertight should work with multi-body assemblies."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box_and_sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box_and_sphere.yaml")
 
-    meshes = prog.mesh(mesher="skimage")
+    meshes = prog.mesh(mesher="octree")
     results = prog.is_watertight(meshes)
 
     assert isinstance(results, dict)

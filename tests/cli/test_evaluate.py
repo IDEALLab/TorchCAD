@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from torchcad.cli import app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE_YAML = REPO_ROOT / "examples" / "core" / "yaml" / "box.yaml"
+EXAMPLE_YAML = REPO_ROOT / "tests" / "programs" / "core" / "yaml" / "box.yaml"
 
 
 @pytest.fixture

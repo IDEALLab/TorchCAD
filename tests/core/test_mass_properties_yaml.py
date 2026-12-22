@@ -321,7 +321,7 @@ def test_mesh_builds_with_density_and_material_present():
         },
     }
     prog = CADProgram(_config(shapes, output=["a", "b", "c"]), {})
-    result = prog.mesh(mesher="skimage")
+    result = prog.mesh(mesher="octree")
     assert "a" in result and "b" in result and "c" in result
 
 
@@ -357,7 +357,8 @@ def test_example_yaml_style_assembly_loads():
 
 EXAMPLE_YAML = (
     Path(__file__).resolve().parents[2]
-    / "examples"
+    / "tests"
+    / "programs"
     / "core"
     / "yaml"
     / "mass_properties.yaml"

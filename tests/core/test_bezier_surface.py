@@ -528,7 +528,9 @@ class TestYAMLIntegration:
         """Load bezier_surface_ruled.yaml and evaluate SDF."""
         from torchcad.program import CADProgram
 
-        prog = CADProgram.load_from_yaml("examples/core/yaml/bezier_surface_ruled.yaml")
+        prog = CADProgram.load_from_yaml(
+            "tests/programs/core/yaml/bezier_surface_ruled.yaml"
+        )
 
         # Evaluate at a grid of points
         pts = torch.tensor(
@@ -674,7 +676,12 @@ def test_yaml_patch_eager_fp64_points() -> None:
     from torchcad.program import CADProgram
 
     yaml = (
-        Path(__file__).parents[2] / "examples" / "core" / "yaml" / "bezier_surface.yaml"
+        Path(__file__).parents[2]
+        / "tests"
+        / "programs"
+        / "core"
+        / "yaml"
+        / "bezier_surface.yaml"
     )
     prog = CADProgram.load_from_yaml(yaml)
     points = (

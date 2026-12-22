@@ -52,19 +52,19 @@ def batched_sphere_sdf(radii):
 
 
 def _make_mesh(sdf_fn, batch_size=1, resolution=16, bounds=1.5):
-    """Helper to create a mesh via skimage."""
+    """Helper to create a mesh."""
     bb = (-bounds, -bounds, -bounds)
     BB = (bounds, bounds, bounds)
     return sdf_to_mesh(
-        sdf_fn, bb, BB, resolution, mesher="skimage", batch_size=batch_size
+        sdf_fn, bb, BB, resolution, mesher="octree", batch_size=batch_size
     )
 
 
 def _make_mesh_unbatched(sdf_fn, resolution=16, bounds=1.5):
-    """Helper for unbatched sdf_fn: [N,3]->[1,N] wrapped for skimage."""
+    """Helper for unbatched sdf_fn: [N,3]->[1,N] wrapped for the mesher."""
 
     def wrapped(points):
-        # skimage passes [N, 3], expects [B, N] or [N]
+        # the mesher passes [N, 3], expects [B, N] or [N]
         return sdf_fn(points.unsqueeze(0))  # [1, N]
 
     return _make_mesh(wrapped, batch_size=1, resolution=resolution, bounds=bounds)
@@ -129,7 +129,7 @@ class TestProjectMesh:
         source_sdf = batched_sphere_sdf(source_radii)
 
         def source_sdf_flat(points):
-            # skimage expects [N,3] -> [B, N]
+            # the mesher expects [N,3] -> [B, N]
             return source_sdf(points.unsqueeze(0).expand(3, -1, -1))
 
         mesh = _make_mesh(source_sdf_flat, batch_size=3, resolution=16)

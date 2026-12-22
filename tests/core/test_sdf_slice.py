@@ -37,32 +37,32 @@ class TestVisualizeValidation:
 
     def test_nothing_to_show_raises(self):
         """visualize() with no mesh and no sdf_slice raises ValueError."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
         with pytest.raises(ValueError, match="requires a mesh for non-box shapes"):
             prog.visualize()
 
     def test_none_mesh_none_slice_raises(self):
         """Explicitly passing None for both raises ValueError."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
         with pytest.raises(ValueError, match="requires a mesh for non-box shapes"):
             prog.visualize(mesh_or_meshes=None, sdf_slice=None)
 
     @_skip_no_pyvista
     def test_invalid_plane_string_raises(self):
         """Invalid sdf_slice plane string raises ValueError."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
         with pytest.raises(ValueError, match="Invalid slice plane 'ab'"):
             prog.visualize(sdf_slice="ab")
 
     def test_tuple_mesh_raises_typeerror(self):
         """Passing raw (verts, faces) tuple raises TypeError."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
         with pytest.raises(TypeError, match="expects MeshResult, not raw"):
             prog.visualize((torch.zeros(3, 3), torch.zeros(1, 3, dtype=torch.long)))
 
     def test_list_mesh_raises_typeerror(self):
         """Passing a list raises TypeError."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
         with pytest.raises(TypeError, match="does not support batched meshes"):
             prog.visualize([])
 
@@ -319,7 +319,7 @@ class TestSdfSliceIntegration:
 
     def test_slice_resolution_is_5x_yaml_resolution(self):
         """Slice resolution should be 5 * self.resolution from YAML bounds."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
         with (
             patch("torchcad.render.pyvista._add_sdf_slice_widget") as mock_widget,
@@ -338,7 +338,7 @@ class TestSdfSliceIntegration:
     def test_multi_body_uses_first_shape_with_warning(self, capsys):
         """Multi-body programs use first output body and print warning."""
         # Find a multi-body YAML or create the scenario via mocking
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
         # Simulate multi-body by patching _shapes
         prog._build_shapes()
@@ -364,7 +364,7 @@ class TestSdfSliceIntegration:
 
     def test_single_body_no_warning(self, capsys):
         """Single-body programs should not print multi-body warning."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
         with (
             patch("torchcad.render.pyvista._add_sdf_slice_widget"),
@@ -380,7 +380,7 @@ class TestSdfSliceIntegration:
 
     def test_batch_idx_passed_through(self):
         """batch_idx parameter is forwarded to _add_sdf_slice_widget."""
-        prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
         with (
             patch("torchcad.render.pyvista._add_sdf_slice_widget") as mock_widget,

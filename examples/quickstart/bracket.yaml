@@ -1,6 +1,6 @@
 # bracket.yaml
 bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
-         resolution: 64, batch_size: 1}
+         resolution: 128, batch_size: 1}
 params: {boss_r: 0.5}
 shapes:
   plate: {type: box,

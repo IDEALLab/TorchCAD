@@ -377,7 +377,8 @@ def test_yaml_load_smoke():
 
     yaml_path = (
         Path(__file__).parent.parent.parent
-        / "examples"
+        / "tests"
+        / "programs"
         / "aero"
         / "yaml"
         / "cst_airfoil_2d.yaml"

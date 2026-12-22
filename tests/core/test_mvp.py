@@ -30,7 +30,7 @@ def test_import():
 
 def test_load_sphere_yaml():
     """Test loading sphere.yaml."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
     assert prog is not None
     assert "simple_sphere" in repr(prog)
     assert "my_sphere" in repr(prog)
@@ -38,7 +38,7 @@ def test_load_sphere_yaml():
 
 def test_load_box_yaml():
     """Test loading box.yaml."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
     assert prog is not None
     assert "simple_box" in repr(prog)
     assert "my_box" in repr(prog)
@@ -46,7 +46,7 @@ def test_load_box_yaml():
 
 def test_sphere_sdf_values():
     """Test sphere SDF returns correct signed distances."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     points = torch.tensor(
         [
@@ -67,7 +67,7 @@ def test_sphere_sdf_values():
 
 def test_box_sdf_values():
     """Test box SDF returns correct signed distances."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
 
     # Box is 2x2x2 centered at origin, so half-size is 1
     points = torch.tensor(
@@ -90,9 +90,9 @@ def test_box_sdf_values():
 @pytest.mark.slow
 def test_sphere_mesh_extraction():
     """Test mesh extraction from sphere."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
-    result = prog.mesh(mesher="skimage")
+    result = prog.mesh(mesher="octree")
 
     # NEW: MeshResult with lists
     assert result.batch_size == 1
@@ -108,9 +108,9 @@ def test_sphere_mesh_extraction():
 @pytest.mark.slow
 def test_box_mesh_extraction():
     """Test mesh extraction from box."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box.yaml")
 
-    result = prog.mesh(mesher="skimage")
+    result = prog.mesh(mesher="octree")
 
     # NEW: MeshResult with lists
     assert result.batch_size == 1
@@ -125,7 +125,7 @@ def test_box_mesh_extraction():
 
 def test_batched_params_sdf():
     """Test batched parameter evaluation."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # 5 spheres with different radii
     # NEW: Must use .unsqueeze(1) for scalar parameters [5, 1]
@@ -153,14 +153,14 @@ def test_batched_params_sdf():
 @pytest.mark.slow
 def test_batched_mesh_extraction():
     """Test batched mesh extraction."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # 5 spheres with different radii
     # NEW: Must use .unsqueeze(1) for scalar parameters [5, 1]
     radii = torch.linspace(0.5, 1.5, 5).unsqueeze(1)
     prog_batch = prog.with_params(radius=radii)
 
-    result = prog_batch.mesh(mesher="skimage")
+    result = prog_batch.mesh(mesher="octree")
 
     # NEW: Single MeshResult with batch_size=5
     assert result.batch_size == 5
@@ -176,7 +176,7 @@ def test_batched_mesh_extraction():
 
 def test_with_params_creates_new_instance():
     """Test that with_params returns a new CADProgram, not mutating original."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
     original_radius = prog.params["radius"]
 
     prog2 = prog.with_params(radius=5.0)
@@ -192,7 +192,7 @@ def test_with_params_creates_new_instance():
 
 def test_load_multi_body_yaml():
     """Test loading multi-body box_and_sphere.yaml."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box_and_sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box_and_sphere.yaml")
     assert prog is not None
     assert "simple_assembly" in repr(prog)
     assert prog.is_multi_body
@@ -201,14 +201,14 @@ def test_load_multi_body_yaml():
 
 def test_single_body_not_multi():
     """Test that single-body programs are not multi-body."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
     assert not prog.is_multi_body
     assert prog.body_names == ["my_sphere"]
 
 
 def test_multi_body_sdf_values():
     """Test multi-body SDF returns dict of tensors."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box_and_sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box_and_sphere.yaml")
 
     points = torch.tensor(
         [
@@ -238,9 +238,9 @@ def test_multi_body_sdf_values():
 @pytest.mark.slow
 def test_multi_body_mesh_extraction():
     """Test multi-body mesh returns dict of (verts, faces)."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/box_and_sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/box_and_sphere.yaml")
 
-    meshes = prog.mesh(mesher="skimage")
+    meshes = prog.mesh(mesher="octree")
 
     # Should return dict keyed by body name
     assert isinstance(meshes, dict)
@@ -264,7 +264,7 @@ def test_multi_body_mesh_extraction():
 @pytest.mark.slow
 def test_single_body_backwards_compatible():
     """Test that single-body programs still return tensor/tuple directly."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/sphere.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/sphere.yaml")
 
     # SDF should return tensor, not dict
     points = torch.tensor([[0.0, 0.0, 0.0]])
@@ -273,7 +273,7 @@ def test_single_body_backwards_compatible():
     assert sdf_values.shape == (1, 1)
 
     # Mesh should return tuple, not dict (list of tensors for batched architecture)
-    verts, faces = prog.mesh(mesher="skimage")
+    verts, faces = prog.mesh(mesher="octree")
     assert isinstance(verts, list)
     assert isinstance(faces, list)
     assert len(verts) == 1  # Single batch
@@ -493,7 +493,7 @@ def test_boolean_requires_minimum_shapes():
 
 def test_union_yaml():
     """Test union operation from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/union.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/union.yaml")
 
     points = torch.tensor(
         [
@@ -512,7 +512,7 @@ def test_union_yaml():
 
 def test_difference_yaml():
     """Test difference operation from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/difference.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/difference.yaml")
 
     points = torch.tensor(
         [
@@ -529,7 +529,7 @@ def test_difference_yaml():
 
 def test_intersection_yaml():
     """Test intersection operation from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/intersection.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/intersection.yaml")
 
     points = torch.tensor(
         [
@@ -596,7 +596,7 @@ def test_boolean_mesh_extraction():
         xyz_min=(-1.5, -1.5, -1.5),
         xyz_max=(1.5, 1.5, 1.5),
         resolution=32,
-        mesher="skimage",
+        mesher="octree",
     )
 
     assert isinstance(verts_list, list)
@@ -893,7 +893,7 @@ def test_extrude_different_axes():
 
 def test_circle_yaml():
     """Test loading circle from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/circle.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/circle.yaml")
 
     points = torch.tensor(
         [
@@ -909,7 +909,7 @@ def test_circle_yaml():
 
 def test_rectangle_yaml():
     """Test loading rectangle from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/rectangle.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/rectangle.yaml")
 
     points = torch.tensor(
         [
@@ -925,7 +925,7 @@ def test_rectangle_yaml():
 
 def test_cylinder_yaml():
     """Test loading cylinder (circle + extrude) from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/cylinder.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/cylinder.yaml")
 
     points = torch.tensor(
         [
@@ -943,9 +943,9 @@ def test_cylinder_yaml():
 @pytest.mark.slow
 def test_cylinder_mesh_extraction():
     """Test mesh extraction from cylinder."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/cylinder.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/cylinder.yaml")
 
-    verts_list, faces_list = prog.mesh(mesher="skimage")
+    verts_list, faces_list = prog.mesh(mesher="octree")
 
     assert isinstance(verts_list, list)
     assert isinstance(faces_list, list)
@@ -1202,7 +1202,7 @@ def test_mirror_invalid_plane():
 
 def test_translate_yaml():
     """Test loading translate from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/translate.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/translate.yaml")
 
     points = torch.tensor(
         [
@@ -1219,7 +1219,7 @@ def test_translate_yaml():
 
 def test_rotate_yaml():
     """Test loading rotate from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/rotate.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/rotate.yaml")
 
     # Just verify it loads and can be evaluated
     points = torch.tensor([[0.0, 0.0, 0.0]])
@@ -1229,7 +1229,7 @@ def test_rotate_yaml():
 
 def test_mirror_yaml():
     """Test loading mirror from YAML (multi-body output)."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/mirror.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/mirror.yaml")
 
     assert prog.is_multi_body
     assert prog.body_names == ["half_sphere", "reflected"]
@@ -1251,7 +1251,7 @@ def test_mirror_yaml():
 
 def test_mirror_merged_yaml():
     """Test loading merged mirror from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/mirror_merged.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/mirror_merged.yaml")
 
     assert not prog.is_multi_body
 
@@ -1273,9 +1273,9 @@ def test_mirror_merged_yaml():
 @pytest.mark.slow
 def test_transform_mesh_extraction():
     """Test that transforms produce valid meshes."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/translate.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/translate.yaml")
 
-    verts_list, faces_list = prog.mesh(mesher="skimage")
+    verts_list, faces_list = prog.mesh(mesher="octree")
 
     assert isinstance(verts_list, list)
     assert isinstance(faces_list, list)
@@ -1517,7 +1517,7 @@ def test_blend_union_requires_positive_k():
 
 def test_blend_union_yaml():
     """Test blend_union from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/blend_union.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/blend_union.yaml")
 
     points = torch.tensor(
         [
@@ -1534,7 +1534,9 @@ def test_blend_union_yaml():
 
 def test_smooth_intersection_yaml():
     """Test smooth_intersection from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/smooth_intersection.yaml")
+    prog = CADProgram.load_from_yaml(
+        "tests/programs/core/yaml/smooth_intersection.yaml"
+    )
 
     points = torch.tensor(
         [
@@ -1549,7 +1551,7 @@ def test_smooth_intersection_yaml():
 
 def test_smooth_difference_yaml():
     """Test smooth_difference from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/smooth_difference.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/smooth_difference.yaml")
 
     points = torch.tensor(
         [
@@ -1612,9 +1614,9 @@ output: combined
 @pytest.mark.slow
 def test_smooth_boolean_mesh_extraction():
     """Test that smooth booleans produce valid meshes."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/blend_union.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/blend_union.yaml")
 
-    verts_list, faces_list = prog.mesh(mesher="skimage")
+    verts_list, faces_list = prog.mesh(mesher="octree")
 
     assert isinstance(verts_list, list)
     assert isinstance(faces_list, list)
@@ -1927,7 +1929,7 @@ def test_revolve_preserves_batch_size():
 
 def test_revolve_yaml_complex():
     """Test loading complex revolve example from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/revolve_complex.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/revolve_complex.yaml")
 
     # Just verify it loads and can be evaluated
     points = torch.tensor([[2.0, 0.0, 0.0]])
@@ -1937,7 +1939,7 @@ def test_revolve_yaml_complex():
 
 def test_revolve_yaml_crossing():
     """Test loading crossing axis example from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/revolve_crossing.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/revolve_crossing.yaml")
 
     # Just verify it loads and can be evaluated
     points = torch.tensor([[0.0, 1.0, 0.0]])
@@ -1960,7 +1962,7 @@ def test_revolve_mesh_extraction():
     )
 
     verts_list, faces_list = torus.get_mesh(
-        xyz_min=(-3, -1, -3), xyz_max=(3, 1, 3), resolution=32, mesher="skimage"
+        xyz_min=(-3, -1, -3), xyz_max=(3, 1, 3), resolution=32, mesher="octree"
     )
 
     assert isinstance(verts_list, list)
@@ -2532,7 +2534,7 @@ def test_scale_nonuniform():
 
 def test_scale_yaml():
     """Test loading non-uniform scale from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/scale.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/scale.yaml")
 
     points = torch.tensor(
         [
@@ -2551,7 +2553,7 @@ def test_scale_yaml():
 
 def test_scale_uniform_yaml():
     """Test loading uniform scale from YAML."""
-    prog = CADProgram.load_from_yaml("examples/core/yaml/scale_uniform.yaml")
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/scale_uniform.yaml")
 
     # Box [1,1,1] scaled 3x → half-size 1.5 in each axis
     points = torch.tensor(

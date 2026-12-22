@@ -144,7 +144,6 @@ YAML lets LLMs, scripts, and humans generate geometry without Python boilerplate
 - **Strict batching** — every parameter is a `[B, K]` tensor; evaluate B designs in one forward pass
 - **sparse-dmc meshing** — watertight mesh extraction on CPU, MPS, and CUDA with autograd
 - **Aerodynamics** — CST wing geometry, VLM, viscous lifting line, NeuralFoil — all differentiable
-- **Graph format** — export programs as PyTorch Geometric graphs for GNN training
 - **GUI** — live mesh preview, analysis tools, design parameter browser
 
 ### Next steps
@@ -255,14 +254,13 @@ Install feature-specific extras as needed:
 pip install -e '.[meshing]'   # pyvista — required for visualize() and GUI
 pip install -e '.[aero]'      # NeuralFoil weights for VLM / lifting line
 pip install -e '.[gui]'       # PySide6 + pyvistaqt — live GUI
-pip install -e '.[graph]'     # torch-geometric + pydot — GNN graph format
 pip install -e '.[import]'    # gmsh + point-cloud-utils — STEP/STL import
 ```
 
 Install all at once:
 
 ```bash
-pip install -e '.[meshing,aero,gui,graph]'
+pip install -e '.[meshing,aero,gui]'
 ```
 
 ### Smoke test
@@ -2331,190 +2329,6 @@ mutate the param each step as a normal optimizer loop already does.)
   worker (never blocks the UI). Reads the currently-selected batch element
   from the Params browser (`AppState.batch_index`), with an explicit
   "(batch i of N)" header suffix when the program has more than one.
-
-## Graph Format: https://torchcad.ideal.ethz.ch/graph/
-
-Convert CAD programs to PyTorch Geometric graphs for GNN training.
-
-TorchCAD can convert CAD programs to PyTorch Geometric (PyG) graphs capturing structural topology and parametric dataflow — ready for GNN training.
-
-The graph captures **structure** (what operations connect to what) and
-**parametric dataflow** (which inputs are tunable knobs and which shapes they
-feed). Use it to train GNNs to predict optimal CAD parameters given a target,
-learn shape embeddings for retrieval/clustering, or expose an explicit
-optimization interface for structure-aware MDO.
-
-```bash
-pip install torch-geometric pydot
-brew install graphviz  # macOS
-```
-
-### Quick Start
-
-```python
-from torchcad import CADProgram, yaml_to_graph, save_graphs, load_graphs
-
-prog = CADProgram.load_from_yaml("examples/core/yaml/difference.yaml")
-graph = yaml_to_graph(prog.config)
-
-save_graphs([graph], "my_graphs.pt")
-graphs = load_graphs("my_graphs.pt")
-
-prog.show_graph("output.png")
-```
-
-### Graph Structure
-
-```python
-from torch_geometric.data import Data
-
-graph = Data(
-    x=node_types,  # [N] int — node type vocab index
-    node_attr=node_attr,  # [N, 2] — [axis_idx, plane_idx]
-    edge_index=edges,  # [2, E] — (src, dst) children → parent
-    edge_attr=edge_types,  # [E, 2] — [edge_type_idx, param_name_idx]
-    input_mask=input_mask,  # [N] bool — True for input variable nodes
-    output_mask=output_mask,  # [N] bool — True for output shape nodes
-)
-```
-
-Output node is always the last node (index `num_nodes - 1`).
-
-### Vocabularies
-
-#### Node Types (20 total)
-
-```python
-from torchcad import NODE_TYPES
-# sphere:0, box:1, box_sharp:2, circle:3, rectangle:4, rectangle_sharp:5
-# union:6, intersection:7, difference:8
-# blend_union:9, smooth_intersection:10, smooth_difference:11, inverse:12
-# translate:13, rotate:14, mirror:15, extrude:16, revolve:17
-# variable:18, assembly:19
-```
-
-#### Edge Types
-
-| Type | Code | Meaning |
-|------|------|---------|
-| `child` | 0 | Generic operand (union, intersection) |
-| `base` | 1 | Base shape for difference |
-| `subtract` | 2 | Subtracted shape for difference |
-| `input` | 3 | Single input (translate, rotate, mirror, extrude, revolve) |
-| `param` | 4 | Variable feeds into shape parameter |
-
-Assignment rules:
-
-- `difference` / `smooth_difference`: 1st child = `base`, rest = `subtract`
-- `union` / `intersection` / `smooth_*`: all children = `child`
-- `translate` / `rotate` / `mirror` / `extrude` / `revolve`: child = `input`
-- Variable → shape: `param` edge, `edge_attr = [4, param_name_idx]`
-
-#### Node Attributes
-
-```python
-from torchcad import AXIS, PLANE, VAR_DIM
-
-AXIS = {"x": 0, "y": 1, "z": 2, "none": 3}
-PLANE = {"xy": 0, "xz": 1, "yz": 2, "none": 3}
-VAR_DIM = {"scalar": 0, "vec2": 1, "vec3": 2, "vec4": 3}
-```
-
-For **shape nodes**, `node_attr[i] = [axis_idx, plane_idx]`:
-
-- `rotate(axis='z')` → `[2, 3]`
-- `circle(plane='xy')` → `[3, 0]`
-- `sphere` → `[3, 3]`
-
-For **variable nodes**, `node_attr[i] = [dim_idx, 0]` (variables are currently
-all scalar, so `dim_idx = 0`).
-
-#### Parameter Names
-
-The `param_name_idx` of a `param` edge indexes `PARAM_NAMES`:
-
-```python
-from torchcad import PARAM_NAMES
-# none:0, radius:1, size_x:2, size_y:3, size_z:4,
-# center_x:5, center_y:6, center_z:7, offset_x:8, offset_y:9, offset_z:10,
-# angle:11, k:12, min:13, max:14, start_angle:15, end_angle:16, offset:17
-```
-
-### YAML with Variables
-
-```yaml
-params:           # Input variables (tunable)
-  width: 2.0
-  depth: 1.5
-
-constants:        # Fixed (in graph for dataflow)
-  radius: 0.5
-
-shapes:
-  box: {type: box, size: [$width, 1.0, $depth], center: [0,0,0]}
-  hole: {type: sphere, radius: $radius, center: [0,0,0]}
-  result: {type: difference, base: box, subtract: [hole]}
-
-output: result
-```
-
-`$width`, `$depth` → variable nodes, `input_mask=True`.
-`$radius` → variable node, `input_mask=False` (constant).
-
-### API Reference
-
-```python
-from torchcad import (
-    yaml_to_graph,
-    graph_to_yaml,
-    save_graphs,
-    load_graphs,
-    visualize_graph,
-)
-
-graph = yaml_to_graph(config)  # dict → PyG Data
-config = graph_to_yaml(graph)  # PyG Data → dict (placeholder values)
-
-save_graphs([g1, g2], "dataset.pt")
-graphs = load_graphs("dataset.pt")
-
-img_bytes = visualize_graph(graph)
-visualize_graph(graph, output_path="my_graph", format="png")
-```
-
-### Limitations
-
-- **Topology only** — numeric values are placeholders; use original YAML for meshing
-- **Unsupported:** `formula3d/2d`, `neural3d/2d` — raise `ValueError` on conversion
-- **Scalar variables only** — parameterize `center: [x, y, z]` as three scalar `params`
-- Nodes ordered depth-first: variables first, output node last
-
-### Validation on Load
-
-`CADProgram.load_from_graph()` runs `validate_shapes()` on the reconstructed config — catches invalid GNN output early with actionable errors. Four checks:
-
-1. **Per-node schema** — each shape type only accepts its allowed keys
-2. **Structural refs** — `shape`/`shapes` refs must point to existing names; lists need ≥2 entries
-3. **Orphan detection** — every defined shape must be reachable from `output`
-4. **Variable consistency** — a `$var` used as a scalar param (e.g. `angle: $v`) cannot also appear as a vector component (e.g. `offset: [$v, 0, 0]`)
-
-```
-'translate' got unexpected keys: {'angle'}. Allowed: offset, shape
-'translate' (shape 't') references shape 'ghost' which was not found
-Orphan shape(s) not reachable from output: ['unused_box']
-Variable '$v' used as both scalar param and vector component — mixed roles are not allowed.
-```
-
-### Troubleshooting
-
-**`WeightsUnpickler error` loading `.pt` files** — PyTorch 2.6+ defaults to
-`weights_only=True`. `load_graphs()` handles this, but a raw `torch.load()` needs
-`weights_only=False`.
-
-**`"dot" not found in path`** — install the graphviz system package
-(`brew install graphviz` on macOS, `apt install graphviz` on Ubuntu/Debian).
-
-**`pydot not installed`** — `pip install pydot`.
 
 ## GUI: https://torchcad.ideal.ethz.ch/gui/
 

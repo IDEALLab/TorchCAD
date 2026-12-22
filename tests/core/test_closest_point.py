@@ -16,7 +16,7 @@ from torchcad.program import CADProgram
 from torchcad.stdlib import surface
 from torchcad.stdlib.closest import local_minima_1d, local_minima_2d, smallest_k_indices
 
-EXAMPLES = Path(__file__).parents[2] / "examples" / "core" / "yaml"
+EXAMPLES = Path(__file__).parents[2] / "tests" / "programs" / "core" / "yaml"
 UPPER = torch.tensor(
     [[0.17, 0.16, 0.15, 0.14, 0.13, 0.12, 0.11, 0.10]], dtype=torch.float64
 )

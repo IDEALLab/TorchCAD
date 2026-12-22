@@ -115,12 +115,13 @@ def test_default_output_path(tmp_path):
 import os  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-_SAMPLES = Path(os.path.expanduser("~/Downloads/step_samples"))
+# folder with the STEP sample; the test is skipped without it
+_SAMPLES = Path(os.environ.get("TORCHCAD_STEP_SAMPLES", "step_samples"))
 
 
 @pytest.mark.slow
 @pytest.mark.skipif(
-    not (_SAMPLES / "io1-ug-214.stp").exists(), reason="step_samples not present"
+    not (_SAMPLES / "io1-ug-214.stp").exists(), reason="needs TORCHCAD_STEP_SAMPLES"
 )
 def test_real_step_bakes(tmp_path):
     out, header, stats = bake_sdf_asset(

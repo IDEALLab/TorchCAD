@@ -51,7 +51,7 @@ In TorchCAD, geometry is an executable program, which is defined using a DSL in 
 ```yaml
 # bracket.yaml
 bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
-         resolution: 64, batch_size: 1}
+         resolution: 128, batch_size: 1}
 params: {boss_r: 0.5}
 shapes:
   plate: {type: box,
@@ -71,7 +71,7 @@ Parameters such as `boss_r` are referenced with `$` and can later be overridden 
 # assembly.yaml
 import: {bracket: bracket.yaml, cap: cap.yaml}
 bounds: {x: [-2, 2], y: [-2, 2], z: [-2, 2],
-         resolution: 32, batch_size: 1}
+         resolution: 128, batch_size: 1}
 params: {b_x: 0.0, b_z: 0.4}
 shapes:
   a: {type: translate, shape: bracket.bracket,

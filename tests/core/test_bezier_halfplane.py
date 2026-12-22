@@ -428,7 +428,9 @@ class TestYAMLIntegration:
         """Load bezier_halfplane.yaml and evaluate SDF."""
         from torchcad.program import CADProgram
 
-        prog = CADProgram.load_from_yaml("examples/core/yaml/bezier_halfplane.yaml")
+        prog = CADProgram.load_from_yaml(
+            "tests/programs/core/yaml/bezier_halfplane.yaml"
+        )
         shape = prog._build_single_shape("hp", prog.config["shapes"])
 
         # Arch peak is at (0, ~1.125). Point well above: inside
@@ -445,7 +447,9 @@ class TestYAMLIntegration:
         """YAML-loaded shape should produce correct sign and reasonable distance."""
         from torchcad.program import CADProgram
 
-        prog = CADProgram.load_from_yaml("examples/core/yaml/bezier_halfplane.yaml")
+        prog = CADProgram.load_from_yaml(
+            "tests/programs/core/yaml/bezier_halfplane.yaml"
+        )
         shape = prog._build_single_shape("hp", prog.config["shapes"])
 
         # On curve endpoint P0 at (-2, 0, 0)
@@ -458,7 +462,7 @@ class TestYAMLIntegration:
         """curves: section with 'plane:' key should still work."""
         from torchcad.program import CADProgram
 
-        prog = CADProgram.load_from_yaml("examples/core/yaml/curves.yaml")
+        prog = CADProgram.load_from_yaml("tests/programs/core/yaml/curves.yaml")
         curves = prog._build_curves()
         # Should have loaded curves without error
         assert len(curves) > 0
@@ -470,7 +474,9 @@ class TestYAMLIntegration:
         """curves: section with 'workplane:' reference should resolve correctly."""
         from torchcad.program import CADProgram
 
-        prog = CADProgram.load_from_yaml("examples/core/yaml/bezier_halfplane.yaml")
+        prog = CADProgram.load_from_yaml(
+            "tests/programs/core/yaml/bezier_halfplane.yaml"
+        )
         curves = prog._build_curves()
         assert "side_profile" in curves
         curve, plane_str, _color = curves["side_profile"]

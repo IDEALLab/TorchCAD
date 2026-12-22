@@ -207,17 +207,6 @@ def test_accept_all_shapes_reachable():
 # ---------------------------------------------------------------------------
 
 
-def test_skip_validation_for_formula():
-    """formula3d shapes skip schema check."""
-    config = {
-        "shapes": {
-            "f": {"type": "formula3d", "expression": "x*x - 1", "arbitrary_key": True}
-        },
-        "output": "f",
-    }
-    validate_shapes(config)  # Should not raise
-
-
 def test_skip_validation_for_neural():
     """neural3d shapes skip schema check."""
     config = {
@@ -228,18 +217,68 @@ def test_skip_validation_for_neural():
 
 
 # ---------------------------------------------------------------------------
-# Regression: all existing YAML examples pass validation
+# Orphan params (defined but never referenced)
 # ---------------------------------------------------------------------------
 
-_EXAMPLES_ROOT = Path(__file__).parent.parent.parent / "examples"
-_ALL_YAMLS = sorted(
-    list(_EXAMPLES_ROOT.glob("core/yaml/*.yaml"))
-    + list(_EXAMPLES_ROOT.glob("aerospace/yaml/*.yaml"))
-)
+
+def test_reject_orphan_params():
+    """All params that no shape references are named in the error."""
+    config = {
+        "params": {"used": 1.0, "a": 2.0, "b": 3.0},
+        "shapes": {"s": {"type": "sphere", "radius": "$used", "center": [0, 0, 0]}},
+        "output": "s",
+    }
+    with pytest.raises(ValueError, match="defined but never referenced: 'a', 'b'"):
+        validate_shapes(config)
+
+
+def test_param_used_multiple_times_ok():
+    """A param used in several shapes is not an orphan."""
+    config = {
+        "params": {"r": 1.0},
+        "shapes": {
+            "s1": {"type": "sphere", "radius": "$r", "center": [0, 0, 0]},
+            "s2": {"type": "sphere", "radius": "$r", "center": [2, 0, 0]},
+            "u": {"type": "union", "shapes": ["s1", "s2"]},
+        },
+        "output": "u",
+    }
+    validate_shapes(config)  # Should not raise
+
+
+def test_param_used_only_in_path_ok():
+    """A param referenced only in the paths: section is not an orphan."""
+    config = {
+        "params": {"pz": 0.5},
+        "shapes": {"s": {"type": "sphere", "radius": 1.0, "center": [0, 0, 0]}},
+        "paths": {
+            "lift": {
+                "type": "bezier",
+                "shape": "s",
+                "p1": [0, 0, "$pz"],
+                "p2": [0, 0, 0.3],
+                "p3": [0, 0, 0.6],
+            }
+        },
+        "output": "s",
+    }
+    validate_shapes(config)  # Should not raise
+
+
+# ---------------------------------------------------------------------------
+# Regression: all test programs and examples pass validation
+# ---------------------------------------------------------------------------
+
+_ROOT = Path(__file__).parents[2]
+_ALL_YAMLS = [
+    path
+    for folder in ("tests/programs", "examples")
+    for path in sorted((_ROOT / folder).rglob("*.yaml"))
+]
 
 
 @pytest.mark.parametrize("yaml_path", _ALL_YAMLS, ids=lambda p: p.name)
 def test_existing_yaml_passes_validation(yaml_path):
-    """All existing YAML examples must pass validate_shapes."""
+    """All test programs and examples must pass validate_shapes."""
     config = load_yaml(yaml_path)
     validate_shapes(config)  # Should not raise

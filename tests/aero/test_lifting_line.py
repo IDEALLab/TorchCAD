@@ -220,7 +220,8 @@ def test_program_visualize_ll_overlay():
 
     yaml_path = (
         Path(__file__).parent.parent.parent
-        / "examples"
+        / "tests"
+        / "programs"
         / "aero"
         / "yaml"
         / "trapezoidal_cst_wing.yaml"

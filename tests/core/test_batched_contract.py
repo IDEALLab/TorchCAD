@@ -419,29 +419,3 @@ class TestBroadcasting:
         pts = _random_points(3, 50)  # [3, 50, 3]
         result = s(pts)
         assert result.shape == (3, 50)
-
-
-# ============================================================================
-# 8. Formula shapes with [B, N, 3]
-# ============================================================================
-
-
-class TestFormulaBatched:
-    def test_formula3d_batched(self):
-        from torchcad.stdlib.primitives import formula3d
-
-        radii = torch.tensor([[0.5], [1.0], [2.0]])
-        s = formula3d(expression="sqrt(x*x + y*y + z*z) - $r", r=radii)
-
-        pts = _random_points(3, 50)
-        result = s(pts)
-        assert result.shape == (3, 50)
-
-        # Reference against sphere primitive
-        for b in range(3):
-            ref_s = sphere(
-                radius=radii[b : b + 1],
-                center=torch.zeros(1, 3),
-            )
-            ref = ref_s(pts[b])
-            _assert_close(result[b : b + 1], ref, atol=1e-4)

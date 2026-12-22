@@ -39,9 +39,9 @@ softens it only ~20%, because the KINK -- not the paneling -- is the cause.
 
 THIS IS INHERENT TO LIFTING-LINE THEORY, NOT A BUG. AeroSandbox's LiftingLine,
 which this is a faithful port of, produces the identical spike and (as of this
-writing) documents no caveat about it. Observed on the BWB example
-(examples/aero/yaml/bwb_cst.yaml), whose c/4 sweep breaks 51.7deg -> 5.1deg ->
-36.7deg at |y| = 0.15 and 0.25, giving a ~3x Cl spike at each junction.
+writing) documents no caveat about it. Observed on a
+blended-wing-body planform whose c/4 sweep breaks 51.7deg -> 5.1deg -> 36.7deg
+at |y| = 0.15 and 0.25, giving a ~3x Cl spike at each junction.
 
 WHAT TO DO. Use this method ONLY for slender, smoothly-tapered, mildly- and
 continuously-swept wings. For cranked / kinked / blended-wing-body planforms,

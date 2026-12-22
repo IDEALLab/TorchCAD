@@ -17,7 +17,7 @@ from torchcad.export import save_point_cloud
 from torchcad.mesh import grid_resolution_and_spacing, sdf_to_point_cloud
 
 BOUNDS = ((-1.3, -1.3, -1.3), (1.3, 1.3, 1.3))
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "core" / "yaml"
+EXAMPLES = Path(__file__).resolve().parents[2] / "tests" / "programs" / "core" / "yaml"
 
 
 def seeded(seed: int = 0) -> torch.Generator:

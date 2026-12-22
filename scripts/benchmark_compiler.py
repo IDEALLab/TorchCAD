@@ -1,7 +1,7 @@
 """Compiled vs eager CADProgram evaluation: forward and forward + backward time, and max difference.
 
 Usage:
-    python scripts/benchmark_compiler.py examples/core/yaml/lidar_module.yaml --device cuda --points 1000000
+    python scripts/benchmark_compiler.py tests/programs/core/yaml/lidar_module.yaml --device cuda --points 1000000
 """
 
 import argparse
