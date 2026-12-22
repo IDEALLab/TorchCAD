@@ -16,7 +16,10 @@ jobs:
       env:
         GITLAB_TRIGGER_TOKEN: ${{ secrets.GITLAB_TRIGGER_TOKEN }}
       run: |
-        curl --fail --silent --show-error --output /dev/null --request POST \
+        code=$(curl --silent --show-error --output answer.json --write-out '%{http_code}' --request POST \
           --form-string "token=$GITLAB_TRIGGER_TOKEN" \
           --form-string "ref=docs-deploy" \
-          https://gitlab.ethz.ch/api/v4/projects/65547/trigger/pipeline
+          https://gitlab.ethz.ch/api/v4/projects/65547/trigger/pipeline)
+        echo "GitLab answered with HTTP $code"
+        test "$code" = 201
+        echo "Pipeline $(jq -r '.id' answer.json), status $(jq -r '.status' answer.json)"
