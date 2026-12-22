@@ -25,7 +25,7 @@ from .mesh import MeshResult, MeshTimer, PointCloudResult, VolumeMeshResult
 from .program import CADProgram
 from .render.field_slice import FieldSlice
 
-__version__ = "0.1.0"
+__version__ = "0.1.0rc1"
 __all__ = [
     "CADProgram",
     "Datum",
