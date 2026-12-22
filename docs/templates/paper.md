@@ -550,7 +550,7 @@ Figure 13: Persistent face naming before and after topology changes. TorchCAD do
 
 **Mesh-Free Solvers.** Implicits are also naturally suited to mesh-free solvers, such as Differentiable Walk on Stars for thermal simulations [Sawhney et al. 2023; Miller et al. 2024]. Figure 14 compares the gradients obtained via differentiable isosurface stuffing and TorchFEM with DWoSt simulation directly on the SDF representation before and after channel closure.
 
-Figure 14: FEM and DWoSt gradients of the physics objective with respect to the channel widths. Once channels 2, 6, and 7 are closed, they provide no gradient.
+Figure 14: FEM and DWoSt gradients of the physics objective with respect to the channel widths at constant coolant temperature. Once channels 2, 6, and 7 are closed, they provide no gradient.
 
 ### 7.3 Co-Optimization of Robotic Assembly and Part Design
 
@@ -632,7 +632,7 @@ We are particularly excited about one more future direction. Current reinforceme
 
 ## Acknowledgements
 
-We want to especially thank Timothée Peter (Prometheus) for the great discussions that led to some of the core insights around face and edge identification presented in this paper and Andrin Rehmann (Tufa Labs) for the discussions around differentiability in general. We also thank Millicent Schlafly (ETH Zürich) for the discussions and feedback surrounding robotic assembly.
+We want to especially thank Timothée Peter for the great discussions that led to some of the core insights around face and edge identification presented in this paper and Andrin Rehmann for the discussions around differentiability in general. We also thank Millicent Schlafly for the discussions and feedback surrounding robotic assembly.
 
 This work was funded by the Swiss National Science Foundation (SNSF) under grant 2000-1-245867.
 
@@ -727,7 +727,7 @@ This work was funded by the Swiss National Science Foundation (SNSF) under grant
 - [Evans 1975] D. H. Evans. 1975. Statistical tolerancing: The state of the art, Part II. Methods for estimating moments. Journal of Quality Technology 7, 1 (1975), 1-12. <https://doi.org/10.1080/00224065.1975.11980657>
 - [Hasofer and Lind 1974] Abraham M. Hasofer and Niels C. Lind. 1974. Exact and invariant second-moment code format. Journal of the Engineering Mechanics Division 100, 1 (1974), 111-121. <https://doi.org/10.1061/JMCEA3.0001848>
 - [Dimensional Control Systems 2026] Dimensional Control Systems. 2026. 3DCS Variation Analyst. <https://www.3dcs.com/>. Tolerance analysis software. Accessed 2026-12-17.
-- [Siemens Digital Industries Software 2026e] Siemens Digital Industries Software. 2026e. Tecnomatix Variation Analysis (formerly VSA). <https://resources.sw.siemens.com/en-US/fact-sheet-predict-and-reduce-the-impact-of-variation-on-product-dimensional-quality>. Fact sheet. Accessed 2026-12-17.
+- [Siemens Digital Industries Software 2026e] Siemens Digital Industries Software. 2026e. Tecnomatix Variation Analysis (formerly VSA). <https://www.siemens.com/en-us/products/tecnomatix/model-based-quality>. Product page. Accessed 2026-12-22.
 - [Lee and Johnson 1993] J. Lee and G. E. Johnson. 1993. Optimal Tolerance Allotment Using a Genetic Algorithm and Truncated Monte Carlo Simulation. Computer-Aided Design 25, 9 (1993), 601-611. <https://doi.org/10.1016/0010-4485(93)90075-Y>
 - [Hallmann et al. 2020] Martin Hallmann, Benjamin Schleich, and Sandro Wartzack. 2020. From Tolerance Allocation to Tolerance-Cost Optimization: A Comprehensive Literature Review. The International Journal of Advanced Manufacturing Technology 107, 11-12 (2020), 4859-4912. <https://doi.org/10.1007/s00170-020-05254-5>
 - [Roth et al. 2024] Martin Roth, Stephan Freitag, Michael Franz, Stefan Goetz, and Sandro Wartzack. 2024. Accelerating Sampling-Based Tolerance-Cost Optimization by Adaptive Surrogate Models. Engineering Optimization 57, 2 (2024), 404-426. <https://doi.org/10.1080/0305215X.2024.2306142>
