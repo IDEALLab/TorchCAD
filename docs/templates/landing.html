@@ -5,8 +5,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light only">
-<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>TorchCAD: A Differentiable Implicit Geometry Kernel</title>
 <meta name="description" content="A code-driven, GPU-accelerated CAD kernel in PyTorch, with gradients from assembly constraints and interference checks to design parameters.">
 <link rel="canonical" href="https://torchcad.ideal.ethz.ch/">
@@ -163,17 +164,28 @@
   <div class="strip" tabindex="0" role="group" aria-label="Gallery">
     <div class="track">
       <picture>
+        <source media="(prefers-color-scheme: dark) and (max-width: 900px)" srcset="landing/img/gallery-strip-phone-dark.webp" width="2053" height="480">
+        <source media="(prefers-color-scheme: dark)" srcset="landing/img/gallery-dark.webp" width="3422" height="800">
         <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="landing/img/gallery-phone.webp" width="1200" height="1079">
         <source media="(max-width: 900px)" srcset="landing/img/gallery-strip-phone.webp" width="2053" height="480">
         <img src="landing/img/gallery.webp" width="3422" height="800" alt="Assemblies modeled in TorchCAD, among them a robot arm, a rocket engine, a bicycle, an airliner, a satellite, a microscope and an espresso machine.">
       </picture>
       <picture class="copy" aria-hidden="true">
+        <source media="(prefers-color-scheme: dark) and (max-width: 900px)" srcset="landing/img/gallery-strip-phone-dark.webp" width="2053" height="480">
+        <source media="(prefers-color-scheme: dark)" srcset="landing/img/gallery-dark.webp" width="3422" height="800">
         <source media="(max-width: 900px)" srcset="landing/img/gallery-strip-phone.webp" width="2053" height="480">
         <img src="landing/img/gallery.webp" width="3422" height="800" alt="">
       </picture>
     </div>
   </div>
 </figure>
+<!-- phones: the four links are one row below the gallery -->
+<nav class="buttons below" aria-label="Links">
+  <a class="btn" href="/getting-started/installation/">Docs</a>
+  <a class="btn" href="/tutorials/">Tutorials</a>
+  <a class="btn" href="https://github.com/IDEALLab/TorchCAD">GitHub</a>
+  <a class="btn" href="#paper">Paper</a>
+</nav>
 
 <div class="highlights">
 
@@ -321,6 +333,7 @@
         <img data-step="screws" hidden src="landing/img/hatch-screws-initial-1086.webp" srcset="landing/img/hatch-screws-initial-1086.webp 1086w, landing/img/hatch-screws-initial-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Initial design, screws step: one of two screwdrivers stands beside the short hatch, and red and purple cells mark where it overlaps the skin.">
         <span class="tag">initial</span>
       </div>
+      <img class="overview" src="landing/img/hatch-overview.webp" width="618" height="461" loading="lazy" alt="The whole aircraft. A frame marks the service hatch.">
       <input type="range" min="0" max="100" step="any" value="50" aria-label="Show initial or optimized design">
       <span class="split" aria-hidden="true"></span>
     </div>
