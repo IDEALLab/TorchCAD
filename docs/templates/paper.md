@@ -9,7 +9,7 @@ ETH Zürich. Preprint, December 22, 2026.
 - Code: https://github.com/IDEALLab/TorchCAD
 - Documentation: https://torchcad.ideal.ethz.ch/
 
-**Disclaimer:** This is a preprint. Our claims are not peer-reviewed yet. We plan to release a version with more thorough experimental evaluation at a later date.
+**Disclaimer:** This is a preprint and not peer-reviewed yet. We plan to release a version with more thorough experimental evaluation at a later date.
 
 This file is a text version of the PDF. Equations are LaTeX, figures are given by their captions.
 
@@ -554,13 +554,13 @@ Figure 14: FEM and DWoSt gradients of the physics objective with respect to the 
 
 ### 7.3 Co-Optimization of Robotic Assembly and Part Design
 
-Figure 15: Co-design of component and robotic assembly for a roof pod's molded sheet structural backbone.
-
 In our view, what is often neglected when parts undergo gradient-based optimization, and what is often only considered implicitly, is *assemblability*: can a design even be assembled? Often, this leads to repeated loops between component-level design and assembly planning. However, it has been shown previously in both robotics and engineering design that optimizing motion and components in sequence is suboptimal compared to co-optimization [Allison and Herber 2014; Ha et al. 2018]. But jointly optimizing motion and the designs of the parts *being manipulated* (as opposed to jointly optimizing the shape of the robots themselves [Xu et al. 2021]) remains largely unexplored. Existing work modifies only either geometry given fixed motion [Tozoni et al. 2021; Morris and Behandish 2022], or assembly (sequence, trajectories, and grip) given fixed geometry [Tian et al. 2024; Tian et al. 2025]. (In line with this, differentiable robotics simulators [Freeman et al. 2021; Google DeepMind 2026; Werling et al. 2021] all treat components as rigid bodies with fixed primitive or mesh geometry.) Previous work by Schlafly et al. [2026] combines assembly planning and component re-design, but does not (yet) account for swept-volume clearances, which were identified as a main cause of assembly failures.
 
-**Design for Robotic Assembly Case Study.** Here, we show how TorchCAD's interference-along-a-path metric can be used to co-optimize assembly trajectories and component geometry when physical objectives and assemblability are in direct competition. Figure 15 shows a simple structural component holding a LiDAR and electronics, and a robotic control sequence for installing a PCB component underneath the structural component. For aerodynamic reasons, the backbone should be as low as possible. We use an augmented Lagrangian [Hestenes 1969; Nocedal and Wright 2006] with Adam [Kingma and Ba 2015] to co-optimize these. Constraints are evaluated using `prog.evaluate_interferences()` as described in Section 6.
+**Design for Robotic Assembly Case Study.** Here, we show how TorchCAD's interference-along-a-path metric can be used to co-optimize assembly trajectories and component geometry when physical objectives and assemblability are in direct competition. Figure 15 shows the service hatch of a blended-wing-body UAV, and a robotic control sequence for installing a battery, an avionics module and two screws through this hatch. For aerodynamic and structural reasons, the airframe should be as thin and the hatch as small as possible, which conflicts with interference-free installation of the battery and avionics. We use an augmented Lagrangian [Hestenes 1969; Nocedal and Wright 2006] with Adam [Kingma and Ba 2015] to co-optimize these. Constraints are evaluated using `prog.evaluate_interferences()` as described in Section 6.
 
 While we focus on robot arms here, swept interference can naturally also be checked for other tools or human hands, so we view this metric as a general assemblability check beyond robotic assembly.
+
+Figure 15: Co-design of a service hatch and robotic assembly for a blended-wing-body UAV.
 
 ### 7.4 ML — Training with Online Geometry Checking
 
@@ -594,7 +594,7 @@ In our view, this will open up many exciting possibilities in ML for engineering
 
 ## 8 Conclusion
 
-In this paper, we present TorchCAD, a general, code-driven CSG CAD kernel. It offers **batched** (making it suitable to machine learning) and **differentiable** geometry checks, which run natively on GPU through PyTorch or a direct CUDA implementation. While it inherits the advantages of implicits (such as booleans that are unbreakable by construction and suitability for parallelization and automatic differentiation), it improves on previous implicit CAD kernels in some critical ways. **Referenceable faces and edges** allow for **differentiable face mates on implicit geometry** solely by evaluating intermediate states of the CSG tree. This enables, among other things, **gradient-based optimization of tolerance stack-ups** (case study in Section 7.1). Our mesh extraction provides not only sharp edges but also **meshes with labeled faces and edges**, which previous implicit kernels lack. Because it is derived statically from the CSG tree and measured with a continuous winning margin, **face referencing is (i) stable across topologies** and is therefore robust to large parameter changes as shown in the case study in Section 7.2, and (ii) **referenceable robustly in-code by LLMs since face and edge labels are derived statically from CSG structure.**
+In this paper, we present TorchCAD, a general, code-driven CSG CAD kernel. It offers **batched** (making it suitable to machine learning) and **differentiable** geometry checks, which run natively on GPU through PyTorch or a direct CUDA implementation. While it inherits the advantages of implicits (such as booleans that are unbreakable by construction and suitability for parallelization and automatic differentiation), it improves on previous implicit CAD kernels in some critical ways. **Referenceable faces and edges** allow for **differentiable face mates on implicit geometry** solely by evaluating intermediate states of the CSG tree. This enables, among other things, **gradient-based optimization of tolerance stack-ups** (case study in Section 7.1). Our mesh extraction provides not only sharp edges but also **meshes with labeled faces and edges**. Because it is derived statically from the CSG tree and measured with a continuous winning margin, **face referencing is (i) stable across topologies** and is therefore robust to large parameter changes as shown in the case study in Section 7.2, and (ii) **referenceable robustly in-code by LLMs since face and edge labels are derived statically from CSG structure.**
 
 Overall, we see TorchCAD as a first step towards a family of CAD kernels that are a native part of modern autograd-based machine learning and optimization workflows.
 
