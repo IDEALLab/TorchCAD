@@ -150,6 +150,18 @@ def samples(f: Face, spacing: float = SPACING) -> torch.Tensor:
     return points[on & (f.margin_local(points[None])[0].detach() <= 1e-7)]
 
 
+def closest_distance(p: torch.Tensor, q: torch.Tensor) -> float:
+    """Smallest distance between the points p (N, 3) and q (M, 3). On CUDA if there is one: the finest scenes take
+    minutes on a CPU."""
+    if torch.cuda.is_available():
+        p, q = p.cuda(), q.cuda()
+    best = torch.inf
+    for p_chunk in p.split(4096):
+        for q_chunk in q.split(65536):  # 2 GB of distances
+            best = min(best, float(torch.cdist(p_chunk, q_chunk).min()))
+    return best
+
+
 def brute_gaps(a: Face, b: Face, spacing: float = SPACING) -> torch.Tensor:
     """The closest gap of the sampled faces per design, (B,). A flat face: the exact distance to its plane."""
     if a.kind == "flat":
@@ -161,12 +173,7 @@ def brute_gaps(a: Face, b: Face, spacing: float = SPACING) -> torch.Tensor:
         with torch.no_grad():
             return b.plain(world_a).abs().amin(-1)
     world_b = b.to_local.inverse().apply(samples(b, spacing)[None].expand(B, -1, -1))
-    gaps = []
-    for i in range(B):
-        best = torch.inf
-        for chunk in world_a[i].split(4096):
-            best = min(best, float(torch.cdist(chunk, world_b[i]).min()))
-        gaps.append(best)
+    gaps = [closest_distance(world_a[i], world_b[i]) for i in range(B)]
     return torch.tensor(gaps, dtype=torch.float64)
 
 

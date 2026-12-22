@@ -103,7 +103,8 @@ class Shape:
             is_neural: True if this shape uses a neural network SDF (default: False)
             workplane: Optional Workplane used to create this shape (e.g. from bezier_halfplane).
             device: Device where this shape's parameter tensors live. If set,
-                    __call__ will move query points to this device before evaluation.
+                    __call__ moves query points to this device before evaluation, and the
+                    distances back to the device of the points.
             datums: Optional dict of named Datum frames (e.g. Ports) that ride
                     alongside this shape. Pure annotations -- never read by sdf_fn,
                     meshing, autograd, or batching. Default: empty dict.
@@ -165,7 +166,7 @@ class Shape:
         if points.dim() == 2:
             points = points.unsqueeze(0)  # [N, 3] -> [1, N, 3]
         if self.device is not None and points.device != self.device:
-            points = points.to(self.device)
+            return self.sdf_fn(points.to(self.device)).to(points.device)
         return self.sdf_fn(points)
 
     def get_mesh(

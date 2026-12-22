@@ -137,11 +137,15 @@ def test_hash_corners_match_sort(
         assert torch.equal(out.vertex_edges, ref.vertex_edges)
 
 
-def max_dihedral(vertices: torch.Tensor, faces: torch.Tensor) -> float:
-    """Largest angle (degrees) between the normals of two faces that share an edge."""
+def fold_vertices(
+    vertices: torch.Tensor, faces: torch.Tensor, min_area: float = 0.0
+) -> torch.Tensor:
+    """Vertices of the folds: pairs of faces that share an edge and whose normals differ by more than 150 degrees.
+    Pairs with a face smaller than min_area do not count."""
     p = vertices[faces].double()
     n = torch.linalg.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
-    n = n / n.norm(dim=1, keepdim=True).clamp(min=1e-30)
+    area = n.norm(dim=1) / 2
+    n = n / (2 * area[:, None]).clamp(min=1e-30)
     e = (
         torch.cat([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
         .sort(dim=1)
@@ -152,8 +156,10 @@ def max_dihedral(vertices: torch.Tensor, faces: torch.Tensor) -> float:
     key, order = key.sort()
     fid = fid[order]
     pair = torch.nonzero(key[1:] == key[:-1]).squeeze(1)
-    cos = (n[fid[pair]] * n[fid[pair + 1]]).sum(1).clamp(-1, 1)
-    return float(torch.rad2deg(torch.arccos(cos)).max())
+    a, b = fid[pair], fid[pair + 1]
+    fold = (n[a] * n[b]).sum(1) < reference.FOLD_COS
+    fold &= torch.minimum(area[a], area[b]) > min_area
+    return faces[torch.cat([a[fold], b[fold]])].unique()
 
 
 REVOLVE = ROOT / "tests" / "programs" / "core" / "yaml" / "revolve_complex.yaml"
@@ -214,16 +220,19 @@ def test_cross_quad_guard_removes_folds(
     prog = CADProgram.load_from_yaml(REVOLVE, device="cuda")
     field = indexed(prog, prog.body_names if prog.is_multi_body else [None])
     grid = Grid(prog.xyz_min, prog.xyz_max, 256, field.slot_body.shape[0])
+    # Three collinear vertices give a triangle of area ~1e-22, whose normal is rounding noise: not a fold.
+    # The real folds have triangles of 4e-9 and more.
+    min_area = 1e-12
     monkeypatch.setattr(reference, "CROSS_QUAD_GUARD", False)
     plain = pipeline.extract(field, grid, "dc")
-    assert max_dihedral(plain.vertices, plain.faces) > 150
+    assert fold_vertices(plain.vertices, plain.faces, min_area).numel() > 0
     monkeypatch.setattr(reference, "CROSS_QUAD_GUARD", True)
     monkeypatch.setattr(reference, "CUT_REPAIR", cut_repair)
     out = pipeline.extract(field, grid, "dc")
-    assert max_dihedral(out.vertices, out.faces) <= 150
+    assert fold_vertices(out.vertices, out.faces, min_area).numel() == 0
     assert out.faces.shape == plain.faces.shape
-    moved = (out.vertices != plain.vertices).any(1).sum().item()
-    assert moved <= 10  # only the vertices of the folds
+    moved = torch.nonzero((out.vertices != plain.vertices).any(1)).squeeze(1)
+    assert torch.isin(moved, fold_vertices(plain.vertices, plain.faces)).all()
     top = topology(out.vertices, out.faces)
     assert top["nonmanifold"] == 0 and top["degenerate"] == 0 and top["boundary"] == 0
 

@@ -1,7 +1,9 @@
 """The committed imported-SDF example loads, builds, and meshes."""
 
 from pathlib import Path
+from typing import Literal
 
+import pytest
 import torch
 
 from torchcad.program import CADProgram
@@ -19,8 +21,10 @@ def test_example_loads_and_builds():
     assert inside[0, 0] < 0
 
 
-def test_example_meshes():
+@pytest.mark.parametrize("mesher", ["octree", "sparse-dmc"])
+def test_example_meshes(mesher: Literal["octree", "sparse-dmc"]) -> None:
+    """No device=: on a CUDA machine the asset is on the GPU and the program on the CPU."""
     prog = CADProgram.load_from_yaml(EXAMPLE)
-    result = prog.mesh(mesher="octree")
+    result = prog.mesh(mesher=mesher)
     verts = result.vertices[0]
     assert verts.shape[0] > 50  # reconstructs a closed-ish blob

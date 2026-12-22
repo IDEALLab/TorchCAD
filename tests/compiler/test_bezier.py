@@ -9,9 +9,10 @@ the 4 Gauss-Newton steps and the 4 x 4 edge Newton steps become iterate loops
 reverses them (iterate_grad, stored carries): eager's unrolled gradient.
 
 Rule: forward and gradients bit-identical to eager; rolled == unrolled bit for bit.
-bmm runs in cuBLAS; the tape copies its fma chain (torchcad/compiler/contract.py). In fp32 cuBLAS uses
-that chain only for batched calls (B >= 2 designs, M >= 64 rows), so the fp32 tests run
-4 designs; fp64 uses it always. test_bezier_fp32_one_design measures the parity case.
+bmm runs in cuBLAS; the tape copies its fma chain (torchcad/compiler/contract.py). For batched calls
+(B >= 2) cuBLAS uses that chain only with M >= 64 rows, in fp32 and fp64; with B = 1 it uses it in fp64 only.
+So the tests run many points, and the fp32 tests 4 designs. test_bezier_fp32_one_design measures the
+parity case.
 """
 
 from collections.abc import Callable, Iterator
@@ -118,24 +119,23 @@ def by_name(lowered: Lowered, out: dict[str, Tensor]) -> dict[str, Tensor]:
 def eager_rows(
     prog: CADProgram, points: Tensor, values: dict[str, Tensor]
 ) -> dict[str, Tensor]:
-    """Eager field and gradients with design m at point m (one eager call per point)."""
-    rows = []
-    for m in range(points.shape[0]):
-        leaves = {
-            k: v[m : m + 1].clone().requires_grad_(True) for k, v in values.items()
-        }
-        point = points[m : m + 1].clone().requires_grad_(True)
-        f = body_outputs(prog, point, leaves)["None"][0, 0]
-        f.backward()
-        assert point.grad is not None
-        row = {"field": f.detach()} | {
-            f"grad_point{a}": point.grad[0, a] for a in range(3)
-        }
-        for k, leaf in leaves.items():
-            assert leaf.grad is not None
-            row[k] = leaf.grad[0, 0]
-        rows.append(row)
-    return {k: torch.stack([r[k] for r in rows]) for k in rows[0]}
+    """Eager field and gradients with design m at point m.
+
+    One batched call of all designs at all points, of which only the pairs (m, m) are used: with fewer than 64
+    points per design, cuBLAS sums in another order than the tape (see the module docstring).
+    """
+    leaves = {k: v.clone().requires_grad_(True) for k, v in values.items()}
+    query = points.expand(points.shape[0], -1, -1).clone().requires_grad_(True)
+    f = body_outputs(prog, query, leaves)["None"].diagonal()
+    f.sum().backward()
+    assert query.grad is not None
+    rows = {"field": f.detach()}
+    for a in range(3):
+        rows[f"grad_point{a}"] = query.grad[..., a].diagonal()
+    for k, leaf in leaves.items():
+        assert leaf.grad is not None
+        rows[k] = leaf.grad[:, 0]
+    return rows
 
 
 def eager_designs(

@@ -2,9 +2,10 @@
 
 Measured against eager torch (torch 2.14, CUDA 13, RTX 4090):
 - bmm: cuBLAS sums sum_i a_i b_i as an fma chain in i order: acc = a_0 * b_0, then
-  acc = fma(a_i, b_i, acc). Always in fp64. In fp32 only for batched calls (B >= 2) and
-  for large M with B = 1 (M = 1M); fp32 with B = 1 and M = 7 .. 20000 takes a kernel
-  without fma (plain sum in order), M = 1 and M = 4099 other orders. So fp32 eager bits
+  acc = fma(a_i, b_i, acc). fp64: for B = 1, and for batched calls (B >= 2) with M >= 64.
+  fp32: for batched calls with M >= 64, and for large M with B = 1 (M = 1M). Batched calls
+  with M < 64 sum in other orders; fp32 with B = 1 and M = 7 .. 20000 takes a kernel
+  without fma (plain sum in order), M = 1 and M = 4099 other orders. So eager bits
   depend on the number of points; the tape copies the fma chain.
 - The backward of bmm w.r.t. self (grad @ mat2^T, K = number of columns) is the same fma chain.
 - linalg_cross: component c = fma(a[c+1], b[c+2], -(a[c+2] * b[c+1])), fp32 and fp64.
