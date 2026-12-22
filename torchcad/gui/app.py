@@ -223,6 +223,31 @@ def _valid_color(value) -> bool:
         return False
 
 
+def warn_if_no_cuda(parent) -> None:
+    """Tell the user once per start that the GUI runs on the CPU, unless they chose not to see it again.
+
+    Args:
+        parent: The window that owns the message box.
+    """
+    from qtpy import QtCore, QtWidgets
+
+    from .mesher import _device
+
+    settings = QtCore.QSettings("TorchCAD", "gui")
+    if _device() != "cpu" or settings.value("hide_no_cuda_warning", False, type=bool):
+        return
+    box = QtWidgets.QMessageBox(parent)
+    box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+    box.setWindowTitle("Running on the CPU")
+    box.setText("The TorchCAD GUI runs on the CPU, not on a CUDA GPU.")
+    box.setInformativeText("Meshing and solving can be very slow.")
+    hide = QtWidgets.QCheckBox("Do not show this message again")
+    box.setCheckBox(hide)
+    box.exec()
+    if hide.isChecked():
+        settings.setValue("hide_no_cuda_warning", True)
+
+
 def _submit(state: AppState, worker: MeshWorker) -> None:
     """Mark a build in flight and queue it with the current state.
 
@@ -882,7 +907,7 @@ def run_gui(
     left_layout.addLayout(files_header)
     left_layout.addWidget(tree, 3)
 
-    # Single window: the block/YAML views + file tree live in a left dock, locked
+    # Single window: the YAML view + file tree live in a left dock, locked
     # (not floatable or movable) but width-resizable via its boundary with the
     # viewport. An empty title-bar widget hides the dock title. macOS window-jump
     # (pyvistaqt #144) is handled by _restore_window_pos_after, called before the
@@ -4664,6 +4689,19 @@ def run_gui(
 
     watcher: YamlWatcher | None = None
 
+    def _use_yaml_resolution(path: Path) -> None:
+        """Set the resolution of every display mode to `bounds.resolution` of the opened YAML, if it has one."""
+        try:
+            value = (yaml.safe_load(path.read_text()) or {})["bounds"]["resolution"]
+            resolution = _snap_pow2(int(value))
+        except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+            return  # no usable value in the file: keep the current resolutions
+        for mode in state.resolutions:
+            state.resolutions[mode] = resolution
+        res_combo.blockSignals(True)  # the open itself meshes once, no extra remesh
+        res_combo.setCurrentText(str(resolution))
+        res_combo.blockSignals(False)
+
     def switch_to(new_path) -> None:
         """Point the viewer at a different YAML.
 
@@ -4686,6 +4724,7 @@ def run_gui(
             state.status.n_vertices = 0
             state.status.n_faces = 0
         _load_params(state)
+        _use_yaml_resolution(new_path)
         # A loaded design tensor is only valid for the previous YAML; drop it so
         # the new file opens editable with its own params (its trailing re-mesh
         # is superseded by this switch's _submit below).
@@ -4746,6 +4785,8 @@ def run_gui(
         switch_to(launch_path)
 
     plotter.app_window.show()  # first paint: fully built and themed
+    if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+        QtCore.QTimer.singleShot(0, lambda: warn_if_no_cuda(plotter.app_window))
     try:
         exec_fn = getattr(app, "exec", None) or app.exec_
         exec_fn()

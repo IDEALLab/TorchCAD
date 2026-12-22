@@ -4,9 +4,9 @@
 
 <img src="quickstart/quickstart.png" alt="A cap with a round hole sits on a bracket, around its boss" width="600">
 
-**[bearing_block](bearing_block)**: a pillow block and a shaft in one file, with a coaxial and a touch constraint and an interference check along the insertion path.
+**[cst_wing](cst_wing)**: an aircraft wing with a CST airfoil, whose chord, centerline and twist are formulas along the span. It needs the `aero` extra: `pip install -e ".[aero]"`.
 
-<img src="bearing_block/bearing_block.png" alt="A shaft with a collar, partly inserted in the bore of a pillow block" width="600">
+<img src="cst_wing/cst_wing.png" alt="A flat, tapered wing that bows aft at mid-span" width="600">
 
 ## Run an example
 

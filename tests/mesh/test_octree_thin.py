@@ -80,7 +80,7 @@ def program_warnings(path: Path, method: str) -> list[str]:
     [
         "quickstart/cap.yaml",
         "quickstart/assembly.yaml",
-        "bearing_block/bearing_block.yaml",
+        "cst_wing/cst_wing.yaml",
     ],
 )
 def test_examples_do_not_warn_on_cuda(name: str, method: str) -> None:

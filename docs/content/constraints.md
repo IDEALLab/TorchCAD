@@ -207,5 +207,3 @@ constraints:
 - The within bounds row covers only the body that stays.
 - `prog.path_bending_energy("pull_out")` returns a differentiable smoothness measure (0 for a straight path), which
   you can add to your objective.
-
-`examples/bearing_block/bearing_block.yaml` is a complete program with a swept interference check.

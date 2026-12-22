@@ -1,0 +1,33 @@
+# One half of an aircraft wing, 6 long from root (y=0) to tip (y=6). Flight direction is +x, up is +z.
+# The cross section is a single CST airfoil: 8 weights shape the upper surface and 8 the lower one.
+# Chord, centerline and twist are formulas in eta = y/span, which runs from 0 at the root to 1 at the tip.
+# The centerline passes through the quarter-chord points. Angles are in degrees.
+# Params: taper is the fraction of the chord lost from root to tip, sweep_amp is how far the wing bows aft at mid-span.
+name: cst_wing
+params:
+  taper: 0.65
+  sweep_amp: 1.0
+bounds:
+  x: [-3.0, -0.4]
+  y: [-0.1, 6.1]
+  z: [-0.2, 0.4]
+  resolution: 64
+  batch_size: 1
+shapes:
+  airfoil:
+    type: cst_airfoil_2d
+    upper_weights: [0.15, 0.4, 0.3, 0.15, 0.14, 0.13, 0.12, 0.10]
+    lower_weights: [-0.12, -0.14, -0.12, -0.10, -0.10, -0.09, -0.08, -0.07]
+    leading_edge_weight: 0.05
+    te_thickness: 0.05
+    center: [0.0, 0.0]
+    plane: xz
+  wing:
+    type: cst_wing
+    airfoil: airfoil
+    span: 6.0
+    chord: "1.5 * (1 - eta*$taper)"
+    centerline_x: "-1 - $sweep_amp*sin(eta*180)"
+    centerline_z: "0.1 * eta^2"
+    twist: "-1.0 * eta"
+output: wing
