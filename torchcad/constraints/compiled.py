@@ -12,6 +12,7 @@ Off CUDA, with TORCHCAD_BACKEND=eager, or for a root that does not compile, the 
 """
 
 import copy
+import warnings
 
 import torch
 from torch import Tensor
@@ -29,6 +30,7 @@ from torchcad.compiler.frontend.lower import Lowered
 from torchcad.compiler.ir import Tape, keep_outputs
 from torchcad.compiler.program import CompiledProgram, as_row, is_numeric
 from torchcad.compiler.toolchain import problem
+from torchcad.loader import OrphanShapeWarning
 from torchcad.program import CADProgram
 
 
@@ -43,9 +45,14 @@ class Root:
             n: v[:1].detach() if is_numeric(v) and isinstance(v, Tensor) else v
             for n, v in prog.params.items()
         }
-        sub = CADProgram(config, params, yaml_path=prog._yaml_path, device=prog._device)
-        sub._sub_programs = dict(prog._sub_programs)
-        self.nodes = taps.node_program(sub, str(device), dtype)
+        with warnings.catch_warnings():
+            # this internal program has one body as output: the other bodies are not orphans of the user's program
+            warnings.simplefilter("ignore", OrphanShapeWarning)
+            sub = CADProgram(
+                config, params, yaml_path=prog._yaml_path, device=prog._device
+            )
+            sub._sub_programs = dict(prog._sub_programs)
+            self.nodes = taps.node_program(sub, str(device), dtype)
         # numeric params that were Python values at trace time: the kernel has them as defaults
         self.trace_values = {
             n: v
