@@ -11,7 +11,7 @@ bounds:
   x: [-3.0, -0.4]
   y: [-0.1, 6.1]
   z: [-0.2, 0.4]
-  resolution: 64
+  resolution: 128
   batch_size: 1
 shapes:
   airfoil:
@@ -19,7 +19,7 @@ shapes:
     upper_weights: [0.15, 0.4, 0.3, 0.15, 0.14, 0.13, 0.12, 0.10]
     lower_weights: [-0.12, -0.14, -0.12, -0.10, -0.10, -0.09, -0.08, -0.07]
     leading_edge_weight: 0.05
-    te_thickness: 0.05
+    te_thickness: 0.04
     center: [0.0, 0.0]
     plane: xz
   wing:
