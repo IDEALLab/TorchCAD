@@ -129,6 +129,7 @@
 <link rel="preload" href="landing/fonts/Switzer-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="landing/style.css">
 <script src="landing/paper.js" defer></script>
+<script src="landing/compare.js" defer></script>
 </head>
 <body>
 
@@ -139,7 +140,7 @@
     <a href="/getting-started/installation/">Documentation</a>
     <a href="/tutorials/">Tutorials</a>
     <a href="https://github.com/IDEALLab/TorchCAD">GitHub</a>
-    <a href="https://arxiv.org/abs/XXXX.XXXXX">Paper</a>
+    <a href="#paper">Paper</a>
   </nav>
 </header>
 
@@ -153,7 +154,7 @@
   <a class="btn" href="/getting-started/installation/"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 6.5C10 5 7 4.5 3 4.5v14c4 0 7 .5 9 2 2-1.5 5-2 9-2v-14c-4 0-7 .5-9 2z M12 6.5v14"/></svg>Documentation</a>
   <a class="btn" href="/tutorials/"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2 9.5l10-5 10 5-10 5z M6 12v5c2 2.3 10 2.3 12 0v-5"/></svg>Tutorials</a>
   <a class="btn" href="https://github.com/IDEALLab/TorchCAD"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
-  <a class="btn" href="https://arxiv.org/abs/XXXX.XXXXX"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 2.5h8l5 5v14H6z M14 2.5v5h5 M9 13h7 M9 17h7"/></svg>Paper</a>
+  <a class="btn" href="#paper"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 2.5h8l5 5v14H6z M14 2.5v5h5 M9 13h7 M9 17h7"/></svg>Paper</a>
 </div>
 </div>
 
@@ -178,8 +179,8 @@
 
 <section class="row">
   <div class="text">
-    <h2>Differentiable <span class="nowrap">face-to-face</span> constraints</h2>
-    <p>Constraints such as touch, distance or angle are declared in the YAML DSL and evaluated jointly with a single call: <code class="inline">prog.evaluate_constraints()</code>. This call does not solve these constraints. Instead, it returns two differentiable quantities for each constraint.</p>
+    <h2>Differentiable <span class="nowrap">Face-to-Face</span> Constraints</h2>
+    <p>Constraints such as touch, distance or angle are declared in the YAML DSL and evaluated jointly with a single call: <code class="inline">prog.<wbr>evaluate_constraints()</code>. This call returns differentiable metrics for each constraint which smoothly, across topologies, measure: (i) do the referenced faces exist and (ii) by how much is the constraint violated?</p>
   </div>
   <div class="code">
 <div class="snippet">
@@ -214,7 +215,7 @@
 <span class="l">        .square().sum())</span></code></pre></script>
 </div>
   </div>
-  <figure>
+  <figure class="less10">
     <picture class="frame">
       <source media="(max-width: 600px)" srcset="landing/img/lidar-phone-330.webp 330w, landing/img/lidar-phone-660.webp 660w, landing/img/lidar-phone.webp 990w" sizes="calc(100vw - 40px)" width="990" height="1296">
       <source media="(max-width: 1099px)" srcset="landing/img/lidar-663.webp 663w, landing/img/lidar-1326.webp 1326w, landing/img/lidar.webp 1989w, landing/img/lidar-2652.webp 2652w" sizes="91vw" width="1989" height="1326">
@@ -226,8 +227,57 @@
 
 <section class="row">
   <div class="text">
-    <h2>Solid-to-solid interference checking</h2>
-    <p>A differentiable metric for solid-to-solid interference that combines an octree-based overlap volume with a deepest-point search to resolve small interference. It is zero when the bodies do not interfere and positive when they do.</p>
+    <h2>Mesh Extraction with Sharp Edges and Persistent Face and Edge Labels</h2>
+    <p>Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.</p>
+  </div>
+  <div class="code">
+<div class="snippet">
+<p class="file">meshing.py</p>
+<pre class="on-wide" tabindex="0" aria-label="meshing.py"><code><span class="l">prog = CADProgram.<span class="k">load_from_yaml</span>('bracket.yaml')</span>
+<span class="l">mesh = prog.<span class="k">feature_mesh</span>(resolution=48)</span>
+<span class="l"></span>
+<span class="l">labels = mesh.labels[0]</span>
+<span class="l">labels.face_names   <span class="c"># one name per face</span></span>
+<span class="l">labels.curve_faces  <span class="c"># two faces per edge</span></span></code></pre>
+<script type="text/plain" class="narrow"><pre class="on-phone" tabindex="0" aria-label="meshing.py"><code><span class="l">prog = CADProgram.<span class="k">load_from_yaml</span>(</span>
+<span class="l">    'bracket.yaml')</span>
+<span class="l">mesh = prog.<span class="k">feature_mesh</span>(</span>
+<span class="l">    resolution=48)</span>
+<span class="l"></span>
+<span class="l">labels = mesh.labels[0]</span>
+<span class="l"><span class="c"># one name per face</span></span>
+<span class="l">labels.face_names</span>
+<span class="l"><span class="c"># two faces per edge</span></span>
+<span class="l">labels.curve_faces</span></code></pre></script>
+</div>
+  </div>
+  <figure class="less">
+    <picture class="frame">
+      <source media="(max-width: 600px)" srcset="landing/img/feature-mesh-phone.webp" width="990" height="888">
+      <source media="(max-width: 1099px)" srcset="landing/img/feature-mesh.webp" width="1326" height="884">
+      <source media="(max-width: 1279px)" srcset="landing/img/feature-mesh-cell.webp" width="1680" height="1119">
+      <img src="landing/img/feature-mesh-row.webp" width="1989" height="1326" loading="lazy" alt="Triangle mesh of a bracket, a flat plate with a round boss, with sharp edges drawn as dark lines. The top of the plate is labeled as the face bracket/solid/plate/top. The upper rim of the boss is highlighted and labeled as the edge between the faces bracket/solid/boss/end and bracket/solid/boss/boss_circle.">
+    </picture>
+  </figure>
+</section>
+
+<section class="row names">
+  <div class="text">
+    <h2>Persistent Face Naming Before and After Topology Changes</h2>
+    <p>TorchCAD does not suffer from the persistent naming problem since face names are derived statically from tree leaves. (In this case "start" refers to the start face of an extrude, which was used to cut these fluid channels.)</p>
+  </div>
+  <figure>
+    <picture class="frame">
+      <source media="(max-width: 600px)" srcset="landing/img/coldplate-phone.webp" width="990" height="1659">
+      <img src="landing/img/coldplate-tablet.webp" width="1520" height="644" loading="lazy" alt="Cold plate with parallel cooling channels at two iterations of an optimization. At iteration 0 the faces channel_7/start and channel_5/start are marked. At iteration 59 channel 7 has closed and is gone, and channel_5/start is still marked on the same, now wider channel.">
+    </picture>
+  </figure>
+</section>
+
+<section class="row">
+  <div class="text">
+    <h2>Solid-to-Solid Interference Checking</h2>
+    <p>A differentiable metric for solid-to-solid interference that combines an octree-based overlap volume with a deepest-point search to resolve small interference. Evaluated along a path, it allows co-optimizing assembly trajectories and component geometry: here, the service hatch of a blended-wing-body UAV and the robotic installation of a battery, an avionics module and two screws through this hatch.</p>
   </div>
   <div class="code">
 <div class="snippet">
@@ -252,75 +302,38 @@
 <pre tabindex="0" aria-label="optimization.py"><code><span class="l">Q = prog.<span class="k">evaluate_interferences</span>()</span></code></pre>
 </div>
   </div>
-  <figure>
-    <picture class="frame">
-      <source media="(max-width: 600px)" srcset="landing/img/roofpod-phone.webp" width="990" height="1959">
-      <source media="(max-width: 1099px)" srcset="landing/img/roofpod.webp" width="1326" height="884">
-      <source media="(max-width: 1279px)" srcset="landing/img/roofpod-cell.webp" width="1680" height="1119">
-      <img src="landing/img/roofpod-row.webp" width="1989" height="1326" loading="lazy" alt="Two views of robot arms that install a circuit board under a curved sheet part. At the start, purple cells mark where the bodies overlap. After 200 iterations of optimization no purple cells are left.">
-    </picture>
-    <figcaption>Co-design of component and robotic assembly for a roof pod's molded sheet structural backbone.</figcaption>
-  </figure>
-</section>
-
-<section class="row">
-  <div class="text">
-    <h2>Mesh extraction with sharp edges and persistent face and edge labels</h2>
-    <p>Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.</p>
-  </div>
-  <div class="code">
-<div class="snippet">
-<p class="file">meshing.py</p>
-<pre class="on-wide" tabindex="0" aria-label="meshing.py"><code><span class="l">prog = CADProgram.<span class="k">load_from_yaml</span>('bracket.yaml')</span>
-<span class="l">mesh = prog.<span class="k">feature_mesh</span>(resolution=48)</span>
-<span class="l"></span>
-<span class="l">labels = mesh.labels[0]</span>
-<span class="l">labels.face_names   <span class="c"># one name per face</span></span>
-<span class="l">labels.curve_faces  <span class="c"># two faces per edge</span></span></code></pre>
-<script type="text/plain" class="narrow"><pre class="on-phone" tabindex="0" aria-label="meshing.py"><code><span class="l">prog = CADProgram.<span class="k">load_from_yaml</span>(</span>
-<span class="l">    'bracket.yaml')</span>
-<span class="l">mesh = prog.<span class="k">feature_mesh</span>(</span>
-<span class="l">    resolution=48)</span>
-<span class="l"></span>
-<span class="l">labels = mesh.labels[0]</span>
-<span class="l"><span class="c"># one name per face</span></span>
-<span class="l">labels.face_names</span>
-<span class="l"><span class="c"># two faces per edge</span></span>
-<span class="l">labels.curve_faces</span></code></pre></script>
-</div>
-  </div>
-  <figure>
-    <picture class="frame">
-      <source media="(max-width: 600px)" srcset="landing/img/feature-mesh-phone.webp" width="990" height="888">
-      <source media="(max-width: 1099px)" srcset="landing/img/feature-mesh.webp" width="1326" height="884">
-      <source media="(max-width: 1279px)" srcset="landing/img/feature-mesh-cell.webp" width="1680" height="1119">
-      <img src="landing/img/feature-mesh-row.webp" width="1989" height="1326" loading="lazy" alt="Triangle mesh of a bracket, a flat plate with a round boss, with sharp edges drawn as dark lines. The top of the plate is labeled as the face bracket/solid/plate/top. The upper rim of the boss is highlighted and labeled as the edge between the faces bracket/solid/boss/end and bracket/solid/boss/boss_circle.">
-    </picture>
-  </figure>
-</section>
-
-<section class="row names">
-  <div class="text">
-    <h2>Persistent face naming before and after topology changes</h2>
-    <p>TorchCAD does not suffer from the persistent naming problem since face names are derived statically from tree leaves. In this case "start" refers to the start face of an extrude, which was used to cut these fluid channels.</p>
-  </div>
-  <figure>
-    <picture class="frame">
-      <source media="(max-width: 600px)" srcset="landing/img/coldplate-phone.webp" width="990" height="1659">
-      <source media="(max-width: 1099px)" srcset="landing/img/coldplate-tablet.webp" width="1520" height="644">
-      <source media="(max-width: 1279px)" srcset="landing/img/coldplate-cell.webp" width="1680" height="1119">
-      <img src="landing/img/coldplate-row.webp" width="1989" height="1326" loading="lazy" alt="Cold plate with parallel cooling channels at two iterations of an optimization. At iteration 0 the faces channel_7/start and channel_5/start are marked. At iteration 59 channel 7 has closed and is gone, and channel_5/start is still marked on the same, now wider channel.">
-    </picture>
+  <figure id="compare">
+    <div class="links steps" role="group" aria-label="Assembly step">
+      <button type="button" data-step="battery" aria-pressed="true">battery</button>
+      <button type="button" data-step="module" aria-pressed="false">avionics</button>
+      <button type="button" data-step="screws" aria-pressed="false">screws</button>
+    </div>
+    <div class="stage">
+      <div class="optimized">
+        <img data-step="battery" src="landing/img/hatch-battery-optimized-1086.webp" srcset="landing/img/hatch-battery-optimized-1086.webp 1086w, landing/img/hatch-battery-optimized-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Optimized design, battery step: a gripper holds the blue battery tilted above a longer hatch in the aircraft skin, and no overlap cells are left.">
+        <img data-step="module" hidden src="landing/img/hatch-module-optimized-1086.webp" srcset="landing/img/hatch-module-optimized-1086.webp 1086w, landing/img/hatch-module-optimized-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Optimized design, module step: a gripper lowers the green module into the longer hatch along a curved path, clear of the hatch rim and with no overlap cells.">
+        <img data-step="screws" hidden src="landing/img/hatch-screws-optimized-1086.webp" srcset="landing/img/hatch-screws-optimized-1086.webp 1086w, landing/img/hatch-screws-optimized-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Optimized design, screws step: the screwdriver at the module reaches through the longer hatch, and no overlap cells are left.">
+        <span class="tag">optimized</span>
+      </div>
+      <div class="initial">
+        <img data-step="battery" src="landing/img/hatch-battery-initial-1086.webp" srcset="landing/img/hatch-battery-initial-1086.webp 1086w, landing/img/hatch-battery-initial-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Initial design, battery step: a gripper holds the blue battery at a short hatch in the aircraft skin, and red and purple cells mark where the left part of the battery overlaps the skin.">
+        <img data-step="module" hidden src="landing/img/hatch-module-initial-1086.webp" srcset="landing/img/hatch-module-initial-1086.webp 1086w, landing/img/hatch-module-initial-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Initial design, module step: the green module sits below the skin beside the short hatch, and red and purple cells mark where the gripper overlaps the skin.">
+        <img data-step="screws" hidden src="landing/img/hatch-screws-initial-1086.webp" srcset="landing/img/hatch-screws-initial-1086.webp 1086w, landing/img/hatch-screws-initial-2172.webp 2172w" sizes="(min-width: 1760px) 820px, (min-width: 1100px) 47vw, 91vw" width="2172" height="1280" loading="lazy" alt="Initial design, screws step: one of two screwdrivers stands beside the short hatch, and red and purple cells mark where it overlaps the skin.">
+        <span class="tag">initial</span>
+      </div>
+      <input type="range" min="0" max="100" step="any" value="50" aria-label="Show initial or optimized design">
+      <span class="split" aria-hidden="true"></span>
+    </div>
   </figure>
 </section>
 
 </div>
 
 <!-- Paper: paper.pdf and landing/pages/NN-(480|720|1100|2200).webp. Replace them together, and check the section start pages. -->
-<section class="paper">
+<section class="paper" id="paper">
   <div class="headline">
     <h2>Paper</h2>
-    <p class="links"><button type="button" id="read" hidden>Read</button> <a href="paper.pdf" download="torchcad.pdf">Download</a> <a href="paper.md">Markdown</a></p>
+    <p class="links"><button type="button" id="read" hidden>Read</button> <a href="paper.pdf" download="torchcad.pdf">Download</a> <a href="https://arxiv.org/abs/XXXX.XXXXX">arXiv</a></p>
   </div>
   <div class="viewer" id="viewer" data-view="overview">
     <div class="tools">
@@ -358,14 +371,14 @@
     <h2>Cite Us</h2>
     <p class="links"><a href="torchcad.bib" download>BibTeX file</a></p>
   </div>
-  <pre class="on-wide" tabindex="0" aria-label="BibTeX entry"><code><span class="l">@misc{<span class="b">aebersold2026torchcad</span>,</span>
+  <pre class="on-wide" tabindex="0" aria-label="BibTeX entry"><code><span class="l">@misc{torchcad2026,</span>
 <span class="l">  <span class="k">title</span>         = {TorchCAD: A Differentiable Implicit Geometry Kernel},</span>
 <span class="l">  <span class="k">author</span>        = {Aebersold, Tim and Br{\"a}unlich, Gerhard and Fuge, Mark},</span>
 <span class="l">  <span class="k">year</span>          = {2026},</span>
 <span class="l">  <span class="k">eprint</span>        = {XXXX.XXXXX},</span>
 <span class="l">  <span class="k">archivePrefix</span> = {arXiv}</span>
 <span class="l">}</span></code></pre>
-<script type="text/plain" class="narrow"><pre class="on-phone" tabindex="0" aria-label="BibTeX entry"><code><span class="l">@misc{<span class="b">aebersold2026torchcad</span>,</span>
+<script type="text/plain" class="narrow"><pre class="on-phone" tabindex="0" aria-label="BibTeX entry"><code><span class="l">@misc{torchcad2026,</span>
 <span class="l">  <span class="k">title</span> = {TorchCAD: A Differentiable</span>
 <span class="l">    Implicit Geometry Kernel},</span>
 <span class="l">  <span class="k">author</span> = {Aebersold, Tim and</span>
