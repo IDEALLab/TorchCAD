@@ -247,3 +247,32 @@ def test_batched_gradient_matches_single_rows():
     (volume(nodes[0], tets[0]).sum() + volume(nodes[1], tets[1]).sum()).backward()
     expected = torch.full((2,), 8 * 0.53 * 0.37)
     assert torch.allclose(a.grad, expected, rtol=0.01)
+
+
+@pytest.mark.parametrize("requires_grad", [False, True])
+def test_float64_params(requires_grad):
+    config = {
+        "params": {"r": 1.0},
+        "shapes": {"ball": {"type": "sphere", "radius": "$r", "center": [0, 0, 0]}},
+        "output": "ball",
+        "bounds": {
+            "x": [-1.5, 1.5],
+            "y": [-1.5, 1.5],
+            "z": [-1.5, 1.5],
+            "resolution": 16,
+            "batch_size": 1,
+        },
+    }
+    volumes, grads = [], []
+    for dtype in (torch.float32, torch.float64):
+        r = torch.tensor([[1.0]], dtype=dtype, requires_grad=requires_grad)
+        program = CADProgram(config, config["params"]).with_params(r=r)
+        mesh = program.volume_mesh(resolution=16)
+        p = mesh.nodes[0][mesh.tets[0]]
+        edges = p[:, 1:] - p[:, :1]
+        volumes.append(torch.linalg.det(edges).sum() / 6)
+        if requires_grad:
+            grads.append(torch.autograd.grad(volumes[-1], r)[0].float())
+    assert torch.allclose(volumes[0], volumes[1], rtol=1e-5)
+    if requires_grad:
+        assert torch.allclose(grads[0], grads[1], rtol=1e-3)
