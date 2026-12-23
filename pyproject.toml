@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "torchcad"
-version = "0.1.0rc1"
+version = "0.1.0"
 description = "Differentiable implicit geometry (F-rep) CAD kernel in PyTorch"
 readme = "README.md"
 authors = [
