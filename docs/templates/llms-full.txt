@@ -4,10 +4,10 @@ A code-driven, GPU-accelerated CAD kernel in PyTorch, with gradients from assemb
 
 Source: https://torchcad.ideal.ethz.ch/
 
-- Documentation: https://torchcad.ideal.ethz.ch/getting-started/
+- Documentation: https://torchcad.ideal.ethz.ch/getting-started/installation/
 - Tutorials: https://torchcad.ideal.ethz.ch/tutorials/
 - GitHub: https://github.com/IDEALLab/TorchCAD
-- Paper: https://torchcad.ideal.ethz.ch/paper.pdf (PDF), https://torchcad.ideal.ethz.ch/paper.md (Markdown), https://arxiv.org/abs/XXXX.XXXXX (placeholder)
+- Paper: https://torchcad.ideal.ethz.ch/paper.pdf (PDF), https://torchcad.ideal.ethz.ch/paper.md (Markdown), https://arxiv.org/abs/2612.37246 (arXiv)
 
 Gallery: Assemblies modeled in TorchCAD, among them a robot arm, a rocket engine, a bicycle, an airliner, a satellite, a microscope and an espresso machine.
 
@@ -46,7 +46,7 @@ loss = R['lens_seat'].equalities.square().sum()
 
 ## Mesh Extraction with Sharp Edges and Persistent Face and Edge Labels
 
-Mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.
+Differentiable mesh extraction which resolves edges sharply and labels faces and edges by the leaves they descend from. These labels persist under parameter and topology changes.
 
 Figure: Triangle mesh of a bracket, a flat plate with a round boss, with sharp edges drawn as dark lines. The top of the plate is labeled as the face bracket/solid/plate/top. The upper rim of the boss is highlighted and labeled as the edge between the faces bracket/solid/boss/end and bracket/solid/boss/boss_circle.
 
@@ -97,7 +97,7 @@ Q = prog.evaluate_interferences()
   title         = {TorchCAD: A Differentiable Implicit Geometry Kernel},
   author        = {Aebersold, Tim and Br{\"a}unlich, Gerhard and Fuge, Mark},
   year          = {2026},
-  eprint        = {XXXX.XXXXX},
+  eprint        = {2612.37246},
   archivePrefix = {arXiv}
 }
 ```
@@ -105,52 +105,6 @@ Q = prog.evaluate_interferences()
 ETH Zürich. License: LGPL-3.0-or-later.
 
 # Documentation
-
-## Getting Started: https://torchcad.ideal.ethz.ch/getting-started/
-
-What TorchCAD is and how its YAML → SDF → mesh pipeline works.
-
-### Introduction
-
-TorchCAD is a PyTorch-based differentiable SDF (Signed Distance Function) CAD library. It lets you define parametric 3D geometry as declarative YAML, evaluate that geometry as batched PyTorch tensors, and extract meshes — all with autograd flowing end-to-end.
-
-### Core concept
-
-A TorchCAD program is a YAML file that describes a tree of **shapes** built from primitives (spheres, boxes, airfoils) combined via CSG operations (union, intersection, difference) and transforms (translate, rotate, loft). The library compiles this tree into a differentiable computation graph:
-
-```
-YAML config
-    ↓
-CADProgram (shape tree)
-    ↓
-sdf_fn([B, N, 3]) → [B, N]   (batched SDF evaluation)
-    ↓
-sparse-dmc meshing             (differentiable)
-    ↓
-verts [B, V, 3], faces [F, 3]  (PyTorch tensors, autograd-ready)
-```
-
-### Why YAML?
-
-YAML lets LLMs, scripts, and humans generate geometry without Python boilerplate. The format is intentionally declarative — no loops, no conditionals — so it's easy to version, diff, and generate programmatically.
-
-### Key features
-
-- **Analytical primitives** — sphere, box, circle, rectangle, and more with exact SDF formulas
-- **Formula primitives** — define custom SDFs as math expressions (`formula3d`, `formula2d`)
-- **Neural primitives** — load externally-trained neural SDF models (`neural3d`, `neural2d`)
-- **CSG operations** — union, intersection, difference, smooth variants
-- **Transforms** — translate, rotate, mirror, extrude, revolve, loft, shell, bezier surface
-- **Strict batching** — every parameter is a `[B, K]` tensor; evaluate B designs in one forward pass
-- **sparse-dmc meshing** — watertight mesh extraction on CPU, MPS, and CUDA with autograd
-- **Aerodynamics** — CST wing geometry, VLM, viscous lifting line, NeuralFoil — all differentiable
-- **GUI** — live mesh preview, analysis tools, design parameter browser
-
-### Next steps
-
-    - [Installation](https://torchcad.ideal.ethz.ch/getting-started/installation/) — set up TorchCAD
-- [Quick Start](https://torchcad.ideal.ethz.ch/getting-started/quick_start/) — load a shape and extract a mesh
-- [Shapes Reference](https://torchcad.ideal.ethz.ch/shapes/) — every primitive and operation
 
 ## Quick Start: https://torchcad.ideal.ethz.ch/getting-started/quick_start/
 

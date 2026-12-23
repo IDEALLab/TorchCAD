@@ -14,7 +14,7 @@ The GUI needs `pip install "torchcad[gui]"` and is started with `torchcad gui`.
 
 - [PDF](https://torchcad.ideal.ethz.ch/paper.pdf): TorchCAD: A Differentiable Implicit Geometry Kernel, Tim Aebersold, Gerhard Bräunlich, Mark Fuge, preprint, 2026-12-22
 - [Markdown](https://torchcad.ideal.ethz.ch/paper.md): the full text with equations in LaTeX, code, captions and references
-- [arXiv](https://arxiv.org/abs/XXXX.XXXXX): placeholder, the id follows
+- [arXiv](https://arxiv.org/abs/2612.37246): the preprint
 - [BibTeX](https://torchcad.ideal.ethz.ch/torchcad.bib)
 
 ## Code
