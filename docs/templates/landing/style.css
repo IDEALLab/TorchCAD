@@ -330,6 +330,8 @@ code { font: inherit; }
   .row, .row:nth-child(even) { grid-template: "text" auto "figure" auto "code" auto / minmax(0, 1fr); gap: 28px; }
   .row.names, .row.names:nth-child(even) { grid-template: "text" auto "figure" auto / minmax(0, 1fr); }
   .code { margin-top: 0; }
+  .row figure { width: 100%; max-width: 540px; justify-self: center; } /* one column: a figure is not as wide as the window */
+  .row.names figure { max-width: 640px; }
   [data-view="overview"] ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .snippet pre, .cite pre { font-size: 14px; }
 }
