@@ -1,9 +1,8 @@
-<!-- arXiv id not known yet: replace every XXXX.XXXXX in this file (badge image, [arxiv] link, BibTeX). -->
-[arxiv]: https://arxiv.org/abs/XXXX.XXXXX
+[arxiv]: https://arxiv.org/abs/2612.37246
 
 # TorchCAD: A Differentiable Implicit Geometry Kernel
 
-[![arXiv](https://img.shields.io/badge/arXiv-XXXX.XXXXX-b31b1b)][arxiv]
+[![arXiv](https://img.shields.io/badge/arXiv-2612.37246-b31b1b)][arxiv]
 [![Version](https://img.shields.io/badge/version-v0.1.0-blue)](https://github.com/IDEALLab/TorchCAD/releases)
 [![PyPI](https://img.shields.io/pypi/v/torchcad)](https://pypi.org/project/torchcad/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://github.com/IDEALLab/TorchCAD/blob/main/pyproject.toml)
@@ -188,7 +187,7 @@ A = prog.compute_surface_area(MeshResult)
   title         = {TorchCAD: A Differentiable Implicit Geometry Kernel},
   author        = {Aebersold, Tim and Br{\"a}unlich, Gerhard and Fuge, Mark},
   year          = {2026},
-  eprint        = {XXXX.XXXXX},
+  eprint        = {2612.37246},
   archivePrefix = {arXiv}
 }
 ```

@@ -24,5 +24,4 @@ preferred-citation:
     - given-names: Mark
       family-names: Fuge
   year: 2026
-  # PLACEHOLDER: replace XXXX.XXXXX with the arXiv id once the preprint is online
-  journal: "arXiv preprint arXiv:XXXX.XXXXX"
+  journal: "arXiv preprint arXiv:2612.37246"
