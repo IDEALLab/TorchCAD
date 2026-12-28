@@ -633,6 +633,11 @@ def path_nodes(table: NodeTable, face: str) -> Iterator[tuple[NodeInfo, str]]:
     child = table.resolve(face)
     while (parent := table.nodes[child].parent) is not None:
         node = table.nodes[parent]
+        if node.kind == "fillet":  # one child, but it does not pass its value on
+            raise NotImplementedError(
+                f"margin of face {face!r} through fillet node {node.path!r}: feature_mesh and face constraints do "
+                "not support fillet yet; use prog.mesh"
+            )
         if len(node.children) > 1:
             if node.kind in SMOOTH_MAX_KINDS:
                 raise NotImplementedError(

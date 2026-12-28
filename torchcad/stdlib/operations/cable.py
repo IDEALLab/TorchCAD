@@ -242,7 +242,7 @@ def cable(
                 f"cable min bend radius {worst:.4g} is below the warn threshold "
                 f"{min_bend_radius_warn:.4g}. Add 'via' knots or relax the port "
                 "directions to ease the bend.",
-                stacklevel=2,
+                stacklevel=3,  # past the @loadable_shape wrapper
             )
 
     return cable_path(

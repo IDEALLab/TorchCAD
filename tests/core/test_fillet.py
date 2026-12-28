@@ -1,0 +1,626 @@
+"""fillet: single edges rounded with a rolling ball, against exact answers.
+
+The optional comparison with another implementation runs only if TORCHCAD_FILLET_ORACLE names a directory with its
+files (edge_blend.py, fillet.py).
+
+Run with: python -m pytest tests/core/test_fillet.py -v
+"""
+
+import importlib.util
+import math
+import os
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+from torch import Tensor
+
+from torchcad.compiler import interp, taps
+from torchcad.compiler.frontend import incremental
+from torchcad.compiler.program import body_outputs, compile_program
+from torchcad.core import Shape
+from torchcad.loader import NODE_SCHEMA, SHAPE_LOADERS
+from torchcad.program import CADProgram
+from torchcad.stdlib import (
+    add_port,
+    blend_union,
+    box,
+    box_sharp,
+    circle,
+    difference,
+    extrude,
+    fillet,
+    intersection,
+    inverse,
+    mirror,
+    rectangle,
+    revolve,
+    rotate,
+    scale,
+    shell,
+    smooth_difference,
+    sphere,
+    translate,
+    union,
+)
+from torchcad.stdlib.face_tree import record_tree
+from torchcad.stdlib.primitives import FACE_NAMES
+
+RADIUS = 0.2
+BOX_EDGES = [
+    [first, second]
+    for i in range(3)
+    for j in range(i)
+    for first in FACE_NAMES[i]
+    for second in FACE_NAMES[j]
+]
+
+
+@pytest.fixture(autouse=True)
+def _float64():
+    before = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    torch.manual_seed(0)
+    yield
+    torch.set_default_dtype(before)
+
+
+def _t(*values: float) -> Tensor:
+    return torch.tensor([list(values)])
+
+
+def _named(shape: Shape, name: str) -> Shape:
+    shape.name = name
+    return shape
+
+
+def _box(name: str, size, center=(0.0, 0.0, 0.0)) -> Shape:
+    return _named(box(size=_t(*size), center=_t(*center)), name)
+
+
+def _cylinder(name: str, radius: float, low: float, high: float) -> Shape:
+    """A cylinder along z. Its side face is <name>_circle."""
+    disk = _named(
+        circle(radius=_t(radius), center=_t(0.0, 0.0), plane="xy"), f"{name}_circle"
+    )
+    return _named(extrude(disk, axis="z", min=_t(low), max=_t(high)), name)
+
+
+def _plate() -> Shape:
+    """A plate with its top at z = 0."""
+    return _box("plate", (4.0, 4.0, 0.8), (0.0, 0.0, -0.4))
+
+
+def _points(n: int, half: float, center=(0.0, 0.0, 0.0)) -> Tensor:
+    return (torch.rand(n, 3) - 0.5) * 2 * half + torch.tensor(center)
+
+
+def _round(shape: Shape, edges, radius: float = RADIUS) -> Shape:
+    return fillet(shape, edges=edges, radius=_t(radius))
+
+
+def _set_steps(monkeypatch, steps: int) -> None:
+    module = sys.modules["torchcad.stdlib.operations.fillet"]
+    monkeypatch.setattr(module, "CURVED_STEPS", steps)
+
+
+# ---- flat faces: exact ----
+
+
+@pytest.mark.parametrize("make", [box, box_sharp])
+def test_box_with_all_edges_is_the_rounded_box(make):
+    size = torch.tensor([1.0, 1.2, 1.4])
+    p = _points(20000, 1.0)
+    q = p.abs() - size / 2 + RADIUS
+    exact = q.clamp(min=0).norm(dim=-1) + q.amax(dim=-1).clamp(max=0) - RADIUS
+    error = (_round(make(size=size[None]), BOX_EDGES)(p)[0] - exact).abs()
+    # box_sharp is no distance outside where only one face counts, but it is on the surface
+    assert error[exact.abs() < 0.05].max() < 1e-12
+    if make is box:
+        assert error.max() < 1e-12
+
+
+def test_one_box_edge_is_an_arc_and_the_rest_is_untouched():
+    cube = _box("cube", (1.0, 1.0, 1.0))
+    p = _points(20000, 0.8)
+    sharp, out = cube(p)[0], _round(cube, [["top", "right"]])(p)[0]
+    x, z, y = p[:, 0] - 0.5 + RADIUS, p[:, 2] - 0.5 + RADIUS, p[:, 1]
+    in_wedge = (x > 0) & (z > 0)
+    torch.testing.assert_close(out[~in_wedge], sharp[~in_wedge], rtol=0, atol=0)
+    inside = in_wedge & (y.abs() < 0.5)
+    arc = torch.hypot(x, z) - RADIUS
+    exact = torch.maximum(arc, y.abs() - 0.5)
+    torch.testing.assert_close(out[inside], exact[inside], rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("angle", [35.0, 90.0, 145.0])
+def test_wedge_surface_is_the_circle(angle):
+    """Two half-spaces that enclose `angle` at the z axis. The arc's circle touches both."""
+    half = _box("first", (4.0, 4.0, 4.0), (0.0, -2.0, 0.0))  # y < 0
+    other = _named(
+        rotate(
+            _box("second", (4.0, 4.0, 4.0), (0.0, 2.0, 0.0)),  # y > 0
+            axis="z",
+            angle=_t(angle),
+        ),
+        "turned",
+    )
+    # y < 0 and above the line at `angle`: the wedge between the directions angle - 180 and 0, or its mirror image
+    part = _named(intersection(half, other), "part")
+    out = _round(part, [["first/back", "second/front"]])
+    bisector = math.radians(angle / 2 - 180.0)
+    far = RADIUS / math.sin(math.radians(angle / 2))
+    center = far * torch.tensor([math.cos(bisector), math.sin(bisector)])
+    # the arc spans 180 - angle, around the direction from the center to the sharp edge
+    t = (torch.rand(2000) - 0.5) * math.radians(180.0 - angle) * 0.999
+    direction = bisector + math.pi + t
+    ring = torch.stack([direction.cos(), direction.sin()], dim=-1)
+    p = torch.cat([center + RADIUS * ring, torch.rand(2000, 1) - 0.5], dim=-1)
+    assert out(p).abs().max() < 1e-12
+    assert part(p)[0].max() < 1e-12  # the arc lies in the sharp solid
+
+
+def test_concave_edge_of_two_boxes_is_filled_to_the_arc():
+    part = _named(union(_plate(), _box("post", (1.0, 1.0, 2.0))), "part")
+    p = _points(20000, 0.3, (0.6, 0.0, 0.1))
+    p[:, 1] /= (
+        3  # away from the other faces of the post, which bound the fill deep inside
+    )
+    sharp, out = part(p)[0], _round(part, [["plate/top", "post/right"]])(p)[0]
+    x, z = p[:, 0] - 0.5, p[:, 2]
+    near = (x < RADIUS) & (z < RADIUS)
+    exact = torch.minimum(sharp, RADIUS - torch.hypot(x - RADIUS, z - RADIUS))
+    torch.testing.assert_close(out[near], exact[near], rtol=0, atol=1e-13)
+    torch.testing.assert_close(out[~near], sharp[~near], rtol=0, atol=0)
+    assert ((out < 0) & (sharp > 0)).any()
+
+
+def test_outside_and_inside_edges_together():
+    post = _box("post", (1.0, 1.0, 2.0))
+    part = _named(union(_plate(), post), "part")
+    p = _points(20000, 1.2, (0.0, 0.0, 0.5))
+    inside, outside = ["plate/top", "post/right"], ["post/top", "post/left"]
+    sharp = part(p)[0]
+    both = _round(part, [inside, outside])(p)[0]
+    filled, cut = _round(part, [inside])(p)[0], _round(part, [outside])(p)[0]
+    torch.testing.assert_close(both, filled + cut - sharp, rtol=0, atol=1e-13)
+
+
+# ---- the rest of the tree bounds a blend ----
+
+
+def _arc(a: Tensor, b: Tensor) -> Tensor:
+    """max(a, b) of two perpendicular faces with a round edge."""
+    u, v = a + RADIUS, b + RADIUS
+    ball = torch.where(
+        (u > 0) & (v > 0), torch.hypot(u, v) - RADIUS, torch.maximum(a, b)
+    )
+    return torch.maximum(torch.maximum(a, b), ball)
+
+
+def test_edge_under_a_union():
+    """min(max(a, b), u) becomes min(max(a, b, ball), u)."""
+    big = _named(box_sharp(size=_t(4.0, 4.0, 4.0), center=_t(-2.0, 0.0, -2.0)), "big")
+    ball = _named(sphere(radius=_t(0.15), center=_t(0.0, 0.0, 0.0)), "ball")
+    p = _points(20000, 0.4)
+    out = _round(_named(union(big, ball), "part"), [["big/top", "big/right"]])(p)[0]
+    exact = torch.minimum(_arc(p[:, 0], p[:, 2]), ball(p)[0])
+    torch.testing.assert_close(out, exact, rtol=0, atol=1e-13)
+
+
+def test_face_under_a_union_below_the_edge():
+    """max(min(a, u), b) becomes max(min(max(a, ball), u), b)."""
+    first = _named(box_sharp(size=_t(4.0, 4.0, 4.0), center=_t(-2.0, 0.0, 0.0)), "a")
+    second = _named(box_sharp(size=_t(4.0, 4.0, 4.0), center=_t(0.0, 0.0, -2.0)), "b")
+    ball = _named(sphere(radius=_t(0.15), center=_t(0.0, 0.0, 0.0)), "ball")
+    part = _named(intersection(_named(union(first, ball), "low"), second), "part")
+    p = _points(20000, 0.4)
+    out = _round(part, [["a/right", "b/top"]])(p)[0]
+    a, b = p[:, 0], p[:, 2]
+    exact = torch.maximum(torch.minimum(_arc(a, b), ball(p)[0]), b)
+    torch.testing.assert_close(out, exact, rtol=0, atol=1e-13)
+
+
+def test_subtracted_box_turns_its_edges():
+    """The edges of a pocket: inside edges, filled."""
+    pocket = _box("pocket", (1.0, 1.0, 1.0))
+    block = _box("block", (3.0, 3.0, 3.0))
+    p = _points(20000, 0.7)
+    out = _round(
+        _named(difference(block, pocket), "part"), [["pocket/top", "pocket/left"]]
+    )
+    exact = -_round(pocket, [["top", "left"]])(p)[0]
+    torch.testing.assert_close(out(p)[0], exact, rtol=0, atol=1e-13)
+
+
+def test_fold_with_the_recorded_value_gives_the_recorded_top():
+    """The rule of every op on a path, against the op itself."""
+    plate = _box("plate", (1.0, 1.1, 0.5))
+    bar = _named(rectangle(size=_t(0.3, 0.4), plane="xy"), "bar")
+    bar = _named(extrude(bar, axis="z", min=_t(-1.0), max=_t(0.6)), "column")
+    bar = _named(scale(bar, factor=_t(1.2, 0.9, 1.1)), "scaled")
+    bar = _named(rotate(bar, axis="x", angle=_t(20.0)), "turned")
+    bar = _named(mirror(bar, plane="yz", offset=_t(0.1)), "mirrored")
+    hole = _cylinder("hole", 0.1, -1.0, 1.0)
+    ring = _named(circle(radius=_t(0.1), center=_t(0.4, 0.0), plane="xz"), "ring")
+    quarter = _named(
+        revolve(ring, axis="z", start_angle=_t(10.0), end_angle=_t(250.0)), "quarter"
+    )
+    part = _named(union(plate, bar, quarter), "all")
+    part = _named(difference(part, hole), "drilled")
+    part = _named(inverse(part), "flipped")
+    part = _named(inverse(part), "back")
+    part = _named(
+        add_port(part, "p", origin=_t(0.0, 0.0, 0.0), direction=_t(0.0, 0.0, 1.0)),
+        "top",
+    )
+    part = _named(translate(part, offset=_t(0.1, 0.2, 0.3)), "moved")
+    p = _points(3000, 1.0)[None]
+    tree = record_tree(part, p)
+    for face in tree.faces():
+        if "swept" in face:
+            continue
+        tree.check_path(face)
+        value = tree.value(face)
+        torch.testing.assert_close(tree.fold(face, value), part(p), rtol=0, atol=1e-14)
+        moved = tree.face_field(face)(p)
+        torch.testing.assert_close(moved, value, rtol=0, atol=1e-13)
+        assert tree.sign(face) == (-1.0 if "hole" in face else 1.0)
+
+
+# ---- edges that do not exist ----
+
+
+@pytest.mark.parametrize("top", [-0.1, -0.001])
+def test_sunk_boss_changes_nothing(top):
+    part = _named(union(_plate(), _cylinder("boss", 0.4, -0.5, top)), "part")
+    p = _points(20000, 0.8)
+    out = _round(part, [["plate/top", "boss_circle"]])(p)
+    assert torch.equal(out, part(p))
+
+
+@pytest.mark.parametrize("height", [0.41, 0.5, 0.7, -0.41, -0.6])
+def test_sphere_that_misses_the_plate_changes_nothing(height):
+    """Above the plate the ball fits between both, but they have no edge."""
+    ball = _named(sphere(radius=_t(0.4), center=_t(0.0, 0.0, height)), "ball")
+    part = _named(union(_plate(), ball), "part")
+    p = _points(20000, 1.0)
+    assert torch.equal(_round(part, [["plate/top", "ball"]])(p), part(p))
+
+
+def test_parallel_faces_change_nothing():
+    cube = _box("cube", (1.0, 1.0, 1.0))
+    p = _points(2000, 0.8)
+    assert torch.equal(_round(cube, [["top", "bottom"]])(p), cube(p))
+
+
+# ---- curved faces: tori ----
+
+
+def _hole_rim_error() -> float:
+    """Edge of a hole and the plate's top: the largest error of the field near the exact torus."""
+    part = _named(difference(_plate(), _cylinder("hole", 0.4, -1.0, 1.0)), "part")
+    turn, away, down = (
+        2 * math.pi * torch.rand(8000),
+        torch.rand(8000),
+        torch.rand(8000),
+    )
+    rho, z = 0.4 + RADIUS * away, -RADIUS * down
+    p = torch.stack([rho * turn.cos(), rho * turn.sin(), z], dim=-1)
+    exact = torch.hypot(rho - 0.4 - RADIUS, z + RADIUS) - RADIUS
+    out = _round(part, [["plate/top", "hole_circle"]])(p)[0]
+    return (out - exact).abs().max().item()
+
+
+def _foot_error(foot: Shape, face: str, ring: float, start: float) -> float:
+    """Edge of a body on the plate: the largest error of the field near the exact torus.
+
+    Args:
+        foot: The body.
+        face: Its face.
+        ring: Distance of the ball's center from the z axis.
+        start: Angle of the contact with the body, seen from the ball's center.
+    """
+    part = _named(union(_plate(), foot), "part")
+    turn = 2 * math.pi * torch.rand(8000)
+    angle = start + (-math.pi / 2 - start) * torch.rand(8000)
+    size = RADIUS + 0.05 * (torch.rand(8000) - 0.5)
+    rho, z = ring + size * angle.cos(), RADIUS + size * angle.sin()
+    p = torch.stack([rho * turn.cos(), rho * turn.sin(), z], dim=-1)
+    out = _round(part, [["plate/top", face]])(p)[0]
+    return (out - (RADIUS - size)).abs().max().item()
+
+
+def _boss_error() -> float:
+    boss = _cylinder("boss", 0.4, -0.2, 1.0)
+    return _foot_error(boss, "boss_circle", 0.4 + RADIUS, -math.pi)
+
+
+def _sphere_error() -> float:
+    height = 0.3
+    ball = _named(sphere(radius=_t(0.4), center=_t(0.0, 0.0, height)), "ball")
+    ring = math.sqrt((0.4 + RADIUS) ** 2 - (height - RADIUS) ** 2)
+    contact = math.atan2(height - RADIUS, -ring) - 2 * math.pi
+    return _foot_error(ball, "ball", ring, contact)
+
+
+@pytest.mark.parametrize("error", [_hole_rim_error, _boss_error, _sphere_error])
+def test_curved_edges_are_tori(error):
+    """The rest is the normals' central differences (NORMAL_STEP)."""
+    assert error() < 1e-6
+
+
+def test_first_step_alone_is_not_enough_for_a_sphere(monkeypatch):
+    _set_steps(monkeypatch, 0)
+    assert _sphere_error() > 1e-3
+    _set_steps(monkeypatch, 1)
+    assert _sphere_error() < 1e-4
+
+
+def test_crossing_cylinders_converge(monkeypatch):
+    """No closed form: the default against many steps."""
+    first = _cylinder("a", 0.4, -2.0, 2.0)
+    disk = _named(circle(radius=_t(0.3), center=_t(0.0, 0.4), plane="yz"), "b_circle")
+    second = _named(extrude(disk, axis="x", min=_t(-2.0), max=_t(2.0)), "b")
+    out = _round(_named(union(first, second), "part"), [["a_circle", "b_circle"]])
+    p = _points(20000, 1.0)
+    default = out(p)
+    _set_steps(monkeypatch, 12)
+    reference = out(p)
+    near = reference.abs() < 0.03
+    assert (default - reference)[near].abs().max() < 5e-3 * RADIUS
+
+
+# ---- gradients, batches, traces ----
+
+
+def _bracket(radius: Tensor, boss: Tensor, center: Tensor) -> Shape:
+    disk = _named(circle(radius=boss, center=center, plane="xy"), "boss_circle")
+    low, high = torch.zeros_like(boss), torch.ones_like(boss)
+    size = _t(4.0, 4.0, 0.8).expand(len(boss), 3)
+    plate = _named(box(size=size), "plate")
+    column = _named(extrude(disk, axis="z", min=low, max=high), "boss")
+    part = _named(union(plate, column), "part")
+    edges = [["plate/top", "boss_circle"], ["boss/end", "boss_circle"]]
+    return fillet(part, edges=edges, radius=radius)
+
+
+def test_gradients_match_finite_differences():
+    p = _points(500, 0.8, (0.0, 0.0, 0.5))
+    center = _t(0.1, 0.0)
+    values = [_t(RADIUS).requires_grad_(), _t(0.4).requires_grad_()]
+    weights = torch.rand(500)
+
+    def total(radius: Tensor, boss: Tensor) -> Tensor:
+        return (_bracket(radius, boss, center)(p)[0] * weights).sum()
+
+    grads = torch.autograd.grad(total(*values), values)
+    h = 1e-6
+    for i, grad in enumerate(grads):
+        ahead, behind = (
+            [v.detach().clone() for v in values],
+            [v.detach().clone() for v in values],
+        )
+        ahead[i] += h
+        behind[i] -= h
+        slope = (total(*ahead) - total(*behind)) / (2 * h)
+        assert abs(grad.item() - slope.item()) < 1e-3 * abs(slope.item())
+
+
+def test_batch_equals_single_designs():
+    p = _points(3000, 0.8, (0.0, 0.0, 0.5))
+    radius, boss = (
+        torch.tensor([[0.1], [0.2], [0.15]]),
+        torch.tensor([[0.4], [0.3], [0.5]]),
+    )
+    batch = _bracket(radius, boss, torch.zeros(3, 2))(p)
+    for i in range(3):
+        one = _bracket(radius[i : i + 1], boss[i : i + 1], torch.zeros(1, 2))(p)
+        torch.testing.assert_close(batch[i], one[0], rtol=0, atol=1e-13)
+
+
+CONFIG = {
+    "params": {"r": 0.1, "boss": 0.25},
+    "bounds": {
+        "x": [-1, 1],
+        "y": [-1, 1],
+        "z": [-1, 1],
+        "resolution": 32,
+        "batch_size": 1,
+    },
+    "shapes": {
+        "plate": {"type": "box", "size": [1.4, 1.2, 0.4], "center": [0, 0, 0]},
+        "boss_circle": {
+            "type": "circle",
+            "radius": "$boss",
+            "center": [0, 0],
+            "plane": "xy",
+        },
+        "boss": {
+            "type": "extrude",
+            "shape": "boss_circle",
+            "axis": "z",
+            "min": 0.0,
+            "max": 0.7,
+        },
+        "bracket": {"type": "union", "shapes": ["plate", "boss"]},
+        "part": {
+            "type": "fillet",
+            "shape": "bracket",
+            "edges": [["plate/top", "boss_circle"], ["plate/left", "plate/front"]],
+            "radius": "$r",
+        },
+    },
+    "output": "part",
+}
+
+
+def _program(config: dict = CONFIG) -> CADProgram:
+    torch.set_default_dtype(torch.float32)
+    params = {k: torch.tensor([[v]]) for k, v in config["params"].items()}
+    return CADProgram(config, params)
+
+
+def test_yaml_program_meshes():
+    mesh = _program().mesh(resolution=32)
+    assert len(mesh.vertices[0]) > 100
+
+
+def test_compiled_tape_equals_eager():
+    """The compiler traces the op as it is (here without a transform on a face's path)."""
+    prog = _program()
+    p = _points(2000, 1.0)
+    incremental.clear()
+    compiled = compile_program(prog, "cpu", torch.float32)
+    (out,) = interp.run(compiled.lowered.tape, p, compiled.param_buffer()).values()
+    (eager,) = body_outputs(prog, p, {}).values()
+    torch.testing.assert_close(out, eager, rtol=0, atol=1e-6)
+
+
+def test_outer_recorder_sees_every_node_once():
+    prog = _program()
+    p = _points(100, 1.0)
+    with taps.record(prog) as recorder:
+        out = prog.get_shape()(p)
+    with taps.record(prog) as plain:
+        prog.get_shape().inputs[0](p)  # the sharp bracket
+    assert list(recorder.nodes) == ["part", *(f"part/{path}" for path in plain.nodes)]
+    assert torch.equal(recorder.values["part"], out)
+    table = taps.NodeTable(recorder.nodes)
+    with pytest.raises(NotImplementedError, match="fillet"):
+        list(taps.path_nodes(table, "part/bracket/plate/top"))
+
+
+def test_pruned_outer_recorder():
+    """record(only=...) skips nodes the fillet needs. The target keeps its value."""
+    prog = _program()
+    p = _points(100, 1.0)
+    target = "part/bracket/boss/boss_circle"
+    with taps.record(prog) as full:
+        prog.get_shape()(p)
+    with taps.record(prog, only=[target]) as pruned:
+        prog.get_shape()(p)
+    assert torch.equal(pruned.values[target], full.values[target])
+
+
+# ---- errors ----
+
+
+def _refused(name: str) -> Shape:
+    """A shape with an op that has no rule between the plate and the top."""
+    plate, ball = (
+        _plate(),
+        _named(sphere(radius=_t(0.4), center=_t(0.0, 0.0, 0.0)), "ball"),
+    )
+    if name == "shell":
+        return shell(plate, thickness=0.1)
+    if name == "blend_union":
+        return blend_union(plate, ball, kind="cubic", radius=0.1)
+    if name == "smooth_difference":
+        return smooth_difference(plate, ball, k=10.0)
+    return _round(plate, [["top", "left"]])
+
+
+@pytest.mark.parametrize(
+    "name", ["shell", "blend_union", "smooth_difference", "fillet"]
+)
+def test_op_without_a_rule_is_refused(name):
+    part = _named(union(_named(_refused(name), "odd"), _box("post", (1, 1, 2))), "part")
+    with pytest.raises(NotImplementedError, match=r"plate/top.*odd"):
+        _round(part, [["plate/top", "post/left"]])(_points(10, 1.0))
+    # next to the path it is a sibling like any other
+    _round(part, [["post/top", "post/left"]])(_points(10, 1.0))
+
+
+def test_revolve_sides_are_refused():
+    ring = _named(circle(radius=_t(0.1), center=_t(0.4, 0.0), plane="xz"), "ring")
+    part = _named(
+        revolve(ring, axis="z", start_angle=_t(0.0), end_angle=_t(90.0)), "bend"
+    )
+    with pytest.raises(NotImplementedError, match="swept"):
+        _round(part, [["swept/ring", "wedge/end"]])(_points(10, 1.0))
+    with pytest.raises(NotImplementedError, match="angle caps"):
+        _round(part, [["wedge/start", "wedge/end"]])(_points(10, 1.0))
+
+
+def test_unnamed_input_is_refused():
+    inner = translate(_plate(), offset=_t(0.1, 0.0, 0.0))  # no name
+    part = _named(translate(inner, offset=_t(0.1, 0.0, 0.0)), "part")
+    with pytest.raises(ValueError, match="without a name"):
+        _round(part, [["plate/top", "plate/left"]])(_points(10, 1.0))
+
+
+def test_face_names():
+    part = _named(union(_plate(), _box("post", (1.0, 1.0, 2.0))), "part")
+    p = _points(10, 1.0)
+    with pytest.raises(ValueError, match="ambiguous.*plate/top.*post/top"):
+        _round(part, [["top", "plate/left"]])(p)
+    with pytest.raises(ValueError, match="no face 'lid'.*post/top"):
+        _round(part, [["lid", "plate/left"]])(p)
+    with pytest.raises(ValueError, match="several faces.*plate/top"):
+        _round(part, [["plate", "post/left"]])(p)
+    with pytest.raises(ValueError, match="twice"):
+        _round(part, [["plate/top", "part/plate/top"]])(p)
+
+
+@pytest.mark.parametrize(
+    "edges", [[], "top", [["top"]], [["top", "top"]], [["top", 1]]]
+)
+def test_bad_edges(edges):
+    with pytest.raises(ValueError, match="edge"):
+        _round(_plate(), edges)
+
+
+@pytest.mark.parametrize("radius", [0.0, -0.1])
+def test_radius_must_be_positive(radius):
+    with pytest.raises(ValueError, match="radius > 0"):
+        _round(_plate(), [["top", "left"]], radius)
+
+
+# ---- another implementation ----
+
+
+def _load_oracle(folder: Path):
+    """The other fillet function, loaded from outside the repo. It must not replace the registered one."""
+    ours = SHAPE_LOADERS["fillet"], NODE_SCHEMA["fillet"]
+    module = None
+    names = {
+        "torchcad.stdlib.operations.edge_blend": "edge_blend.py",
+        "fillet_oracle": "fillet.py",
+    }
+    try:
+        for name, file in names.items():
+            spec = importlib.util.spec_from_file_location(name, folder / file)
+            assert spec is not None and spec.loader is not None
+            module = sys.modules[name] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+    finally:
+        SHAPE_LOADERS["fillet"], NODE_SCHEMA["fillet"] = ours
+        for name in names:
+            sys.modules.pop(name, None)
+    assert module is not None
+    return module.fillet
+
+
+@pytest.mark.skipif(
+    "TORCHCAD_FILLET_ORACLE" not in os.environ, reason="no other implementation given"
+)
+def test_first_step_equals_the_oracle(monkeypatch):
+    oracle = _load_oracle(Path(os.environ["TORCHCAD_FILLET_ORACLE"]))
+    _set_steps(monkeypatch, 0)
+    boss = _named(union(_plate(), _cylinder("boss", 0.4, -0.2, 1.0)), "part")
+    hole = _named(difference(_plate(), _cylinder("hole", 0.4, -1.0, 1.0)), "part")
+    cases = [
+        ("box", _box("cube", (1.0, 1.2, 1.4)), BOX_EDGES, 1e-11),
+        ("boss", boss, [["plate/top", "boss_circle"]], 1e-4),
+        ("hole", hole, [["plate/top", "hole_circle"]], 1e-4),
+    ]
+    p = _points(10000, 1.0)
+    for name, shape, edges, tolerance in cases:
+        sharp = shape(p)
+        theirs = oracle(shape, edges=edges, radius=_t(RADIUS))(p)
+        near = sharp.abs() < 0.1
+        difference_ = (_round(shape, edges)(p) - theirs)[near].abs().max().item()
+        print(f"{name}: largest difference near the surface {difference_:.2e}")
+        assert difference_ < tolerance

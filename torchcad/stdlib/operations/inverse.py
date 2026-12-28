@@ -45,10 +45,12 @@ def inverse(shape: Shape) -> Shape:
     reject_solid_bound_datums(shape.datums, "inverse")
 
     # Inverse preserves plane attribute and copies datums unchanged (no motion)
-    return Shape(
+    result = Shape(
         sdf_fn,
         batch_size=shape.batch_size,
         plane=shape.plane,
         device=shape.device,
         datums=dict(shape.datums),
     )
+    result.op, result.inputs = "inverse", (shape,)  # not a @loadable_shape
+    return result

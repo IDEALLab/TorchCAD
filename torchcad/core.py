@@ -130,6 +130,10 @@ class Shape:
         # Transforms: the map from this Shape's points to its child's points, made fresh from
         # the params on each call (torchcad.frames.Affine). None: not a transform.
         self.point_map: Callable[[], Affine] | None = None
+        # The op or primitive that made this Shape ("union", "box", ...) and its input Shapes, set by
+        # @loadable_shape. None: made in another way. Read by torchcad.stdlib.face_tree.
+        self.op: str | None = None
+        self.inputs: tuple[Shape, ...] = ()
         # SDF-invariant extras some builders attach (e.g. cable_path exposes its
         # sampled centerline). Dynamically set and never read by the SDF, so Any.
         self.centerline: Any = None

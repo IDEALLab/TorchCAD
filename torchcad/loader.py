@@ -403,6 +403,8 @@ def loadable_shape(
 ) -> Callable[[Callable[..., Shape]], Callable[..., Shape]]:
     """Register a shape factory so it can be loaded from a yaml file.
 
+    The Shapes it makes carry its name and their input Shapes (Shape.op, Shape.inputs).
+
     Args:
         feed_positionals_from: If specified, the value will be extracted from the
             shape def and passed as `*args` to the shape factory.
@@ -417,11 +419,20 @@ def loadable_shape(
             These are protected from YAML ``$param`` substitution.
     """
 
-    def decorator(shape_factory: Callable[..., Shape]) -> Callable[..., Shape]:
-        name = shape_factory.__name__
+    def decorator(make_shape: Callable[..., Shape]) -> Callable[..., Shape]:
+        name = make_shape.__name__
         args = ShapeFactoryArgs.from_signature(
-            shape_factory, feed_positionals_from=feed_positionals_from
+            make_shape, feed_positionals_from=feed_positionals_from
         )
+
+        @functools.wraps(make_shape)
+        def shape_factory(*args: Any, **kwargs: Any) -> Shape:
+            shape = make_shape(*args, **kwargs)
+            shape.op = name
+            values = [*args, *kwargs.values()]
+            shape.inputs = tuple(v for v in values if isinstance(v, Shape))
+            return shape
+
         node_schema = NodeSchema.from_shape_factory_args(args)
         SHAPE_LOADERS[name] = ShapeLoader(
             shape_factory,

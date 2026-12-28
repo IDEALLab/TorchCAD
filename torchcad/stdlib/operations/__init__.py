@@ -25,6 +25,7 @@ from torchcad.stdlib.operations.cable import cable as cable
 from torchcad.stdlib.operations.cable import resolve_port_ref as resolve_port_ref
 from torchcad.stdlib.operations.difference import difference as difference
 from torchcad.stdlib.operations.extrude import extrude as extrude
+from torchcad.stdlib.operations.fillet import fillet as fillet
 from torchcad.stdlib.operations.intersection import intersection as intersection
 from torchcad.stdlib.operations.inverse import inverse as inverse
 from torchcad.stdlib.operations.loft import loft as loft
