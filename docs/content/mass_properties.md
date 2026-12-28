@@ -69,7 +69,9 @@ shell itself.
 ## `prog.mass_properties()`
 
 ```python
-prog.mass_properties(mesh_result=None, shapes=None, resolution=None, mesher="sparse-dmc")
+prog.mass_properties(
+    mesh_result=None, shapes=None, resolution=None, mesher="sparse-dmc"
+)
 ```
 
 - `mesh_result`: the result of `prog.mesh()`, to measure the parts from the meshes of the output bodies. Default: each
