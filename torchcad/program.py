@@ -2568,8 +2568,26 @@ class CADProgram:
 
         return plotter
 
+    def _mesh_for_measure(self, caller: str) -> MeshResult | dict[str, MeshResult]:
+        """Run mesh() with its defaults for a measure that got no mesh, and warn about it.
+
+        Args:
+            caller: Name of the public method that got no mesh, for the warning text.
+
+        Returns:
+            The result of mesh().
+        """
+        warnings.warn(
+            f"{caller}() got no mesh and runs prog.mesh() with its default settings. "
+            f"To choose the settings or to use one mesh for several measures, call "
+            f"prog.mesh() and pass the result.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return self.mesh()
+
     def compute_volume(
-        self, mesh_result: MeshResult | dict[str, MeshResult]
+        self, mesh_result: MeshResult | dict[str, MeshResult] | None = None
     ) -> Tensor | dict[str, Tensor]:
         """
         Compute volume from surface mesh using divergence theorem.
@@ -2585,6 +2603,7 @@ class CADProgram:
                 - Dict[str, MeshResult] (multi-body, no batch)
                 - List[MeshResult] (single body, batched)
                 - List[Dict[str, MeshResult]] (multi-body, batched)
+                - None (default): runs mesh() with its default settings and warns.
 
         Returns:
             - Single body, no batch: Tensor (scalar)
@@ -2603,6 +2622,9 @@ class CADProgram:
             >>> volume = prog.compute_volume(mesh)
             >>> print(volume)  # tensor(33.5103) for r=2 sphere
 
+            >>> # No mesh: meshes internally and warns
+            >>> volume = prog.compute_volume()
+
             >>> # Multi-body
             >>> prog = CADProgram.load_from_yaml("assembly.yaml")
             >>> meshes = prog.mesh()
@@ -2615,6 +2637,9 @@ class CADProgram:
             >>> volumes = prog_batch.compute_volume(meshes)
             >>> print(volumes.shape)  # torch.Size([10])
         """
+        if mesh_result is None:
+            mesh_result = self._mesh_for_measure("compute_volume")
+
         # Validate shape is 3D (check self._shape or self._shapes)
         if not self.is_multi_body:
             if self._shape is None:
@@ -2678,7 +2703,10 @@ class CADProgram:
 
     def compute_surface_area(
         self,
-        mesh_result: MeshResult | dict[str, MeshResult] | list[MeshResult],
+        mesh_result: MeshResult
+        | dict[str, MeshResult]
+        | list[MeshResult]
+        | None = None,
         return_flux: bool = False,
     ) -> (
         Tensor
@@ -2700,6 +2728,7 @@ class CADProgram:
                 - Dict[str, MeshResult] (multi-body, no batch)
                 - List[MeshResult] (single body, batched)
                 - List[Dict[str, MeshResult]] (multi-body, batched)
+                - None (default): runs mesh() with its default settings and warns.
             return_flux: If True, also return normal flux loss (default: False)
 
         Returns:
@@ -2734,6 +2763,9 @@ class CADProgram:
             >>> areas = prog_batch.compute_surface_area(meshes)
             >>> print(areas.shape)  # torch.Size([10])
         """
+        if mesh_result is None:
+            mesh_result = self._mesh_for_measure("compute_surface_area")
+
         # Validate shape is 3D
         if not self.is_multi_body:
             if self._shape is None:
