@@ -10,6 +10,7 @@ import importlib.util
 import math
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -501,6 +502,229 @@ def test_limit_changes_nothing_near_the_surface(name, monkeypatch):
         assert not torch.equal(limited, free)
 
 
+# ---- bodies that touch ----
+
+
+def _inside_strip(half: float) -> Tensor:
+    """Points around the round inside edge at x = 0.5, z = 0, outside the wall."""
+    return torch.rand(20000, 3) * torch.tensor([0.25, 2 * half, 0.3]) + torch.tensor(
+        [0.5, -half, -0.1]
+    )
+
+
+@pytest.mark.parametrize("order", ["plate first", "wall first"])
+@pytest.mark.parametrize("width", [1.0, 4.0, 5.0])
+@pytest.mark.parametrize("sunk", [0.0, 1e-9, -1e-9, 1e-3, 0.05])
+def test_wall_that_stands_on_a_plate(sunk, width, order):
+    """The wall's bottom is hidden: the field inside is the one of a wall that reaches far into the plate."""
+
+    def part(low: float) -> Shape:
+        wall = _box("wall", (1.0, width, 2.0 - low), (0.0, 0.0, 1.0 + low / 2))
+        bodies = [_plate(), wall] if order == "plate first" else [wall, _plate()]
+        return _round(_named(union(*bodies), "part"), [["plate/top", "wall/right"]])
+
+    p = _inside_strip(min(width, 4.0) / 2)
+    out, exact = part(-sunk)(p), part(-0.4)(p)
+    assert (exact < -0.05).any()
+    torch.testing.assert_close(out, exact, rtol=0, atol=1e-8)
+    # on the hidden plane, under the arc: the distance to the arc
+    p = torch.tensor([[0.55, 0.0, 0.0]])
+    arc = math.hypot(RADIUS - 0.05, RADIUS) - RADIUS
+    assert part(-sunk)(p).item() == pytest.approx(-arc, abs=1e-8)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("move", ["mirror", "tilt"])
+def test_touching_faces_that_are_not_known_to_be_parallel(move, dtype):
+    """Normals known only per design, and a gap of rounding size."""
+    torch.set_default_dtype(dtype)
+
+    def turned(shape: Shape, name: str) -> Shape:
+        if move == "mirror":
+            return _named(mirror(shape, plane="xy", offset=_t(0.0)), name)
+        return _named(rotate(shape, axis="y", angle=_t(33.0)), name)
+
+    def part(low: float) -> Shape:
+        size, middle = (1.0, 1.0, 2.0 - low), (0.0, 0.0, 1.0 + low / 2)
+        bodies = turned(_plate(), "low"), turned(_box("wall", size, middle), "high")
+        return _round(_named(union(*bodies), "part"), [["plate/top", "wall/right"]])
+
+    p = _inside_strip(0.5)
+    if move == "mirror":
+        p = p * torch.tensor([1.0, 1.0, -1.0])
+    else:
+        angle = math.radians(33.0)
+        c, s = math.cos(angle), math.sin(angle)
+        p = p @ torch.tensor([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+    exact = part(-0.4)(p)
+    assert (exact < -0.05).any()
+    torch.testing.assert_close(part(0.0)(p), exact, rtol=0, atol=1e-5)
+
+
+def test_wall_just_above_a_plate_keeps_the_gap():
+    """The wall's bottom is a surface there."""
+    wall = _box("wall", (1.0, 1.0, 2.0), (0.0, 0.0, 1.001))
+    part = _named(union(_plate(), wall), "part")
+    out = _round(part, [["plate/top", "wall/right"]])
+    p = torch.tensor([[0.55, 0.0, 0.0005], [0.55, 0.0, 0.002]])
+    torch.testing.assert_close(
+        out(p)[0], torch.tensor([0.0005, -0.001]), rtol=0, atol=1e-12
+    )
+
+
+@pytest.mark.parametrize("angle", [-10.0, 10.0])
+def test_leaning_wall_keeps_its_solid(angle):
+    """A bottom that is not parallel to the plate: the fill still ends at it above the plate."""
+    wall = _box("wall", (1.0, 1.0, 2.0), (0.0, 0.0, 1.0))
+    part = _named(
+        union(_plate(), _named(rotate(wall, axis="y", angle=_t(angle)), "turned")),
+        "part",
+    )
+    edges = [["plate/top", "wall/right"]]
+    out = _round(part, edges)
+    p = _points(20000, 0.4, (0.5, 0.0, 0.1))
+    tree = record_tree(part, p[None])
+    module = sys.modules["torchcad.stdlib.operations.fillet"]
+    balls = module._balls(tree, edges, _t(RADIUS))
+    plain = module._round_edges(tree, [replace(ball, limits={}) for ball in balls])
+    assert torch.equal(out(p) < 0, plain < 0)
+    assert (out(p) <= plain + 1e-12).all()
+
+
+@pytest.mark.parametrize("sunk", [0.0, 1e-3])
+@pytest.mark.parametrize("order", ["plate first", "boss first"])
+def test_boss_that_stands_on_a_plate(sunk, order):
+    def part(low: float) -> Shape:
+        bodies = [_plate(), _cylinder("boss", 0.4, low, 1.0)]
+        bodies = bodies if order == "plate first" else bodies[::-1]
+        return _round(_named(union(*bodies), "part"), [["plate/top", "boss_circle"]])
+
+    p = _points(20000, 0.7)
+    p = p[p[:, :2].norm(dim=-1) > 0.4]
+    torch.testing.assert_close(part(-sunk)(p), part(-0.4)(p), rtol=0, atol=1e-12)
+
+
+def test_ring_on_a_shaft():
+    """The bore lies on the shaft: a curved hidden face."""
+
+    def part(bore: float) -> Shape:
+        disk, hole = _cylinder("disk", 0.8, -0.5, 0.5), _cylinder("bore", bore, -1, 1)
+        ring = _named(difference(disk, hole), "ring")
+        both = _named(union(_cylinder("shaft", 0.4, -2.0, 2.0), ring), "part")
+        return _round(both, [["shaft_circle", "disk/end"]])
+
+    p = _points(20000, 0.3, (0.55, 0.0, 0.5))
+    p = p[p[:, :2].norm(dim=-1) > 0.4]
+    torch.testing.assert_close(part(0.4)(p), part(0.2)(p), rtol=0, atol=1e-12)
+
+
+def test_hole_that_ends_at_the_top_of_a_plate():
+    """The outside edge of a hole whose end lies on the plate's top."""
+
+    def part(top: float) -> Shape:
+        hole = _cylinder("hole", 0.4, -1.0, top)
+        part = _named(difference(_plate(), hole), "part")
+        return _round(part, [["plate/top", "hole_circle"]])
+
+    p = _points(20000, 0.7)
+    p = p[p[:, :2].norm(dim=-1) > 0.35]
+    torch.testing.assert_close(part(0.0)(p), part(1.0)(p), rtol=0, atol=1e-12)
+
+
+def _flush_hole(radius: float = 0.35) -> dict:
+    """A program: a hole that ends at the top of a plate, z = 0, with a round rim."""
+    disk = {"type": "circle", "radius": radius, "center": [0, 0], "plane": "xy"}
+    shapes = {
+        "plate": {"type": "box", "size": [1.6, 1.4, 0.4], "center": [0, 0, -0.2]},
+        "disk": disk,
+        "hole": {
+            "type": "extrude",
+            "shape": "disk",
+            "axis": "z",
+            "min": -0.6,
+            "max": 0.0,
+        },
+        "sharp": {"type": "difference", "shapes": ["plate", "hole"]},
+        "part": {
+            "type": "fillet",
+            "shape": "sharp",
+            "edges": [["plate/top", "disk"]],
+            "radius": "$r",
+        },
+    }
+    sides = {axis: [-1.2, 1.2] for axis in "xyz"}
+    return {
+        "params": {"r": 0.12},
+        "bounds": {**sides, "resolution": 32, "batch_size": 1},
+        "shapes": shapes,
+        "output": "part",
+    }
+
+
+def test_field_over_a_flush_hole_does_not_jump():
+    """Not at the axis, where the cylinder has no normal, and not at the seams of the ball (z = -0.12)."""
+    field = _program(_flush_hole(), torch.float64).get_shape()
+    z = torch.cat([torch.arange(-0.3, 0.3, 1e-3) + 1e-4, torch.zeros(1)])
+    axis = torch.stack([0 * z, 0 * z, z], dim=-1)
+    assert field(axis)[0, -1] > 0.2  # the hole's end is no surface
+    for rho in (0.0, 0.1, 0.2, 0.3):
+        for turn in torch.linspace(0, 2 * math.pi, 5):
+            line = axis + rho * torch.stack([turn.cos(), turn.sin(), 0 * turn])
+            here = field(line)
+            for step in torch.eye(3) * 1e-3:
+                assert (field(line + step) - here).abs().max() < 4e-3
+
+
+def _components(faces: Tensor, count: int) -> int:
+    """Number of connected parts of a mesh, without unused nodes."""
+    label = torch.arange(count)
+    while True:
+        low = label[faces].amin(dim=1, keepdim=True).expand(-1, 3)
+        new = label.scatter_reduce(0, faces.reshape(-1), low.reshape(-1), "amin")
+        if torch.equal(new, label):
+            return len(label[faces].unique())
+        label = new
+
+
+@pytest.mark.parametrize("hole", [0.35, 0.6])
+@pytest.mark.parametrize("resolution", [32, 48])
+def test_mesh_of_a_flush_hole_has_no_extra_parts(resolution, hole):
+    """0.6: the middle of the hole is far from the round edge."""
+    program = _program(_flush_hole(hole))
+    mesh = program.mesh(resolution=resolution)
+    points, faces = mesh.vertices[0].detach(), mesh.faces[0].long()
+    cell = 2.4 / resolution
+    assert program.get_shape()(points).abs().max() < 0.5 * cell
+    assert _components(faces, len(points)) == 1
+
+
+def _wall_on_plate(low: Tensor, radius: Tensor) -> Shape:
+    """[B, 1] height of the wall's bottom, [B, 1] radius."""
+    one = torch.ones_like(low)
+    plate = _named(box(size=torch.cat([4 * one, 4 * one, 0.8 * one], 1)), "plate")
+    size = torch.cat([one, one, 2.0 - low], 1)
+    center = torch.cat([0 * one, 0 * one, 1.4 + low / 2], 1)
+    wall = _named(box(size=size, center=center), "wall")
+    part = _named(union(plate, wall), "part")
+    return fillet(part, edges=[["plate/top", "wall/right"]], radius=radius)
+
+
+def test_batch_of_walls_that_touch_overlap_and_float():
+    p = _points(5000, 0.4, (0.5, 0.0, 0.4))
+    low, radius = torch.tensor([[0.0], [-0.1], [0.01]]), torch.tensor([[0.1], [0.2], [0.15]])  # fmt: skip
+    batch = _wall_on_plate(low, radius)(p)
+    for i in range(3):
+        one = _wall_on_plate(low[i : i + 1], radius[i : i + 1])(p)
+        torch.testing.assert_close(batch[i], one[0], rtol=0, atol=1e-13)
+
+
+def test_gradients_of_a_wall_that_touches_are_finite():
+    p = _points(5000, 0.4, (0.5, 0.0, 0.4)).requires_grad_()
+    values = [torch.zeros(1, 1).requires_grad_(), _t(RADIUS).requires_grad_()]
+    for grad in torch.autograd.grad(_wall_on_plate(*values)(p).sum(), [p, *values]):
+        assert grad.isfinite().all()
+
+
 # ---- gradients, batches, traces ----
 
 
@@ -596,8 +820,8 @@ CONFIG = {
 }
 
 
-def _program(config: dict = CONFIG) -> CADProgram:
-    torch.set_default_dtype(torch.float32)
+def _program(config: dict = CONFIG, dtype=torch.float32) -> CADProgram:
+    torch.set_default_dtype(dtype)
     params = {k: torch.tensor([[v]]) for k, v in config["params"].items()}
     return CADProgram(config, params)
 

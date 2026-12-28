@@ -82,6 +82,8 @@ class TapInfo:
             direction [B, 3]) in the points this Shape receives. Mapped to the world by taps.face_axis.
         axis_index: The coordinate axis (0, 1, 2) that axis runs along, known when the Shape is built. Of a flat face:
             the axis of its normal. Of a rotate around a coordinate axis: that axis.
+        outward: Of a flat face with an axis_index: 1.0 or -1.0, its normal's direction along that axis. None if it
+            depends on the parameters.
         fillet: Nodes that a fillet calls only: what they hold.
     """
 
@@ -92,6 +94,7 @@ class TapInfo:
     similarity: bool = False
     axis: Callable[[], tuple[Tensor, Tensor]] | None = None
     axis_index: int | None = None
+    outward: float | None = None
     fillet: FilletTap | None = None
 
 

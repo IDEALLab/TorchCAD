@@ -21,6 +21,7 @@ no face owns the surface. The tap "clash" is > 0 there, and the feature mesher r
 import copy
 import math
 from dataclasses import replace
+from functools import cached_property
 from itertools import combinations
 
 import torch
@@ -32,6 +33,7 @@ from torchcad.loader import loadable_shape
 from torchcad.stdlib.face_tree import (
     Ball,
     Tree,
+    is_inside,
     largest,
     record_tree,
     smallest,
@@ -45,8 +47,6 @@ from torchcad.utils.point_gradient import point_gradient
 DATUM_POLICY = "propagate"
 """Geometry doesn't move (only the edges change): copy datums unchanged. Solid-bound datums are rejected, as in shell."""
 
-# faces whose first ball position is exact (TapInfo.face)
-FLAT_FACES = {"flat", "straight"}
 # More Newton steps to the ball's center for curved faces (_newton_steps). A plane square to a cylinder needs none. A
 # tilted one does: without them the surface is off by 2% of the radius at 30 degrees and 5% at 45 (radius = half of the
 # cylinder's).
@@ -61,6 +61,10 @@ SOLVED = 0.1
 MEETS = 0.01
 # two faces with sin^2(angle) below this (about 0.6 deg) are parallel: no edge
 PARALLEL = 1e-4
+# Two faces of the two bodies that look at each other (cosine of their normals below OPPOSITE), with a gap below
+# TOUCHING * radius: the bodies touch there. The gap of two bodies that touch is only zero up to rounding.
+OPPOSITE = -0.999
+TOUCHING = 1e-3
 # A ball changes the field by at most ROOM_SLOPE * min(depth below DEPTH, distance within REACH), all relative to the
 # radius (_room). So the field is the sharp one away from the edge.
 ROOM_SLOPE = 2.0
@@ -79,7 +83,8 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
     touches all three rounds the corner. An edge that does not exist at the current parameters changes nothing. An edge
     where the ball does not fit (the rim of a pin thinner than the radius) stays sharp. Neither is an error.
 
-    More than a few radii away from the round edges, the field is that of the sharp shape.
+    More than a few radii away from the round edges, the field is that of the sharp shape. Where two bodies touch or
+    overlap next to a round edge, it is also better than the sharp one inside: their hidden faces do not count.
 
     Args:
         shape: The shape.
@@ -158,21 +163,132 @@ def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
     outside, inside = _ball_groups(tree, edges)
     names = {face for group in outside + inside for face in group}
     faces = {name: _Face(tree, name, radius) for name in sorted(names)}
+    limiting = dict(faces)  # and the faces that end a ball, as far as needed
     balls = []
     for group in sorted(outside + inside):
         side = 1.0 if group in outside else -1.0
         touched = [faces[name] for name in group]
-        steps = _newton_steps(tree, touched)
-        distance, sides = _ball_distance(tree.points, touched, side, radius, steps)
+        pin = any(not face.is_flat and side * face.sign > 0 for face in touched)
+        if tree.are_square(group) and not pin:
+            distance, sides = _square_ball_distance(tree, group, side, radius)
+        else:
+            steps = _newton_steps(tree, touched)
+            distance, sides = _ball_distance(tree.points, touched, side, radius, steps)
         touches = smallest(sides) > 0
         node = tree.meeting_node(group)
-        room = _room(tree, group, node, side, radius)
-        balls.append(Ball(group, side, distance, sides, touches, node, room))
+        limits, buried = _limits(tree, group, node, side, radius, limiting)
+        room = _room(tree, group, node, side, radius, buried)
+        if limits:
+            # A hidden face still bounds the sharp field. Without this the field would jump to it at the seams. A ball
+            # on two faces never needs more room: it is at most as far from the sharp faces as from its seams.
+            room = torch.minimum(room, ROOM_SLOPE * smallest(sides).clamp(min=0))
+        balls.append(Ball(group, side, distance, sides, touches, node, room, limits))
     return balls
 
 
+def _limits(
+    tree: Tree,
+    group: tuple[str, ...],
+    node: str,
+    side: float,
+    radius: Tensor,
+    faces: "dict[str, _Face]",
+) -> tuple[dict[str, dict[str, Tensor]], Tensor | None]:
+    """The faces that end a ball, without their hidden parts (Ball.limits).
+
+    A wall stands on a plate, the edge between them is filled. The other faces of the wall end the fill where the wall
+    ends. But the wall's bottom lies on or in the plate: it is no surface, and the fill must not be 0 there. The part
+    of a face behind the other touched face (the plate's top) is hidden. Its value is therefore read from the union of
+    the two half-spaces. That moves no surface: the plate is solid behind its top anyway. An outside edge is the same
+    with solid and air swapped (a hole that ends flush with the plate's top).
+
+    Only faces that can lie on each other are read like this (Tree.can_touch), and none with a solver loop (too slow).
+    Of two parallel planes one is hidden as a whole or not at all. A corner keeps all values: the round edges that run
+    into it already fill the hidden faces there.
+
+    Args:
+        tree: The recorded shape.
+        group: The faces the ball touches.
+        node: Path of the node where they meet.
+        side: 1.0 or -1.0 (Ball.side).
+        radius: [B, 1] radius of the ball.
+        faces: Name -> face. New ones are added.
+
+    Returns:
+        (touched face -> {other face of its branch: [B, N] value}, only what differs; bool [B, N]: a parallel plane is
+        hidden, None if there is none).
+    """
+    if len(group) > 2:
+        return {}, None
+    buried: Tensor | None = None
+    units = set(tree.units())
+    leaves = [
+        name
+        for name in tree.faces()
+        if name in units and name not in group and not tree.has_loop(name)
+    ]
+    limits: dict[str, dict[str, Tensor]] = {}
+    for touched in group:
+        branch = next(c for c in tree.nodes[node].children if is_inside(touched, c))
+        across = [other for other in group if not is_inside(other, branch)]
+        for name in leaves:
+            if not is_inside(name, branch):
+                continue
+            hiding = [other for other in across if tree.can_touch(name, other)]
+            if not hiding:
+                continue
+            value = tree.value(name)
+            for other in hiding:
+                if tree.is_opposite(name, other):
+                    gap = tree.lift(name, tree.value(name))
+                    gap = -side * (gap + tree.lift(other, tree.value(other)))
+                    hidden = gap < TOUCHING * radius
+                    buried = hidden if buried is None else buried | hidden
+                    read = value.new_tensor(side * tree.sign(name) * FAR_BELOW)
+                else:
+                    if name not in faces:
+                        faces[name] = _Face(tree, name, radius)
+                    face = faces[name]
+                    hidden, depth = _depth_in_union(face, faces[other], side, radius)
+                    read = side * face.sign * face.slope * depth
+                value = torch.where(hidden, read, value)
+            limits.setdefault(touched, {})[name] = value
+    return limits, buried
+
+
+def _depth_in_union(
+    face: "_Face", other: "_Face", side: float, radius: Tensor
+) -> tuple[Tensor, Tensor]:
+    """How deep a point lies in the union of two half-spaces, where the line in which their planes cross is closest.
+
+    Elsewhere one of the two planes is closest, and the smaller of the two distances is right as it is.
+
+    Args:
+        face: One face.
+        other: The other one.
+        side: 1.0 or -1.0 (Ball.side). For 1.0 the half-spaces are the air in front of the faces.
+        radius: [B, 1] radius of the ball.
+
+    Returns:
+        (bool [B, N]: the line is closest, [B, N] distance to it).
+    """
+    a, b = -side * face.here[0], -side * other.here[0]
+    cosine = _dot(face.here[1], other.here[1])
+    b = b - torch.where(cosine < OPPOSITE, TOUCHING * radius, 0.0)
+    # the foot of the point on either plane, seen from the other plane: < 0 if it is hidden
+    foot_a, foot_b = b - cosine * a, a - cosine * b
+    sine = (1 - cosine * cosine).clamp(min=1e-8).sqrt()
+    distance = torch.stack([a, foot_a / sine], dim=-1).norm(dim=-1)
+    return (foot_a < 0) & (foot_b < 0), distance
+
+
 def _room(
-    tree: Tree, faces: tuple[str, ...], node: str, side: float, radius: Tensor
+    tree: Tree,
+    faces: tuple[str, ...],
+    node: str,
+    side: float,
+    radius: Tensor,
+    buried: Tensor | None,
 ) -> Tensor:
     """[B, N] how much a ball may change the field (Ball.room).
 
@@ -185,11 +301,15 @@ def _room(
         node: Path of the node where they meet.
         side: 1.0 or -1.0 (Ball.side).
         radius: [B, 1] radius of the ball.
+        buried: See _limits. There the sharp field is 0 or too small on all of the hidden plane, so the ball counts at
+            any distance from the edge. Else a wide hole that ends flush would keep a disk of zeros in its middle.
     """
     height = side * tree.lift(node, tree.value(node))
     below = DEPTH * radius + height
     distances = [tree.lift(face, tree.value(face)).abs() for face in faces]
     within = REACH * radius - largest(distances)
+    if buried is not None:
+        within = torch.where(buried, below, within)
     return ROOM_SLOPE * torch.minimum(below, within).clamp(min=0)
 
 
@@ -249,18 +369,28 @@ class _Face:
     def __init__(self, tree: Tree, name: str, radius: Tensor) -> None:
         self.name = name
         self.sign = tree.sign(name)
-        info = tree.nodes[name].shape.tap_info
-        self.is_flat = info is not None and info.face in FLAT_FACES
+        self.is_flat = tree.is_flat(name)
         self.field = tree.face_field(name)
         self.step = NORMAL_STEP * radius.detach()
         # The compiler has no tangents through a solver loop. The eager field must use the same normals.
-        # A loop of a node above counts too: a primitive may compute all its faces in one solve.
-        self.has_loop = any(
-            node.has_loop for node in [tree.nodes[name], *tree.ancestors(name)]
-        )
+        self.has_loop = tree.has_loop(name)
         self.reads_grad = tree.value(name).requires_grad
-        # distance and normal at the points of the call
-        self.here = self.at(tree.points.expand(len(radius), -1, -1))
+        self.points = tree.points.expand(len(radius), -1, -1)
+
+    @cached_property
+    def _measured(self) -> tuple[Tensor, Tensor, Tensor]:
+        """_measure at the points of the call."""
+        return self._measure(self.points)
+
+    @property
+    def here(self) -> tuple[Tensor, Tensor]:
+        """Distance and normal at the points of the call."""
+        return self._measured[:2]
+
+    @property
+    def slope(self) -> Tensor:
+        """[B, N] how fast the field grows at the points of the call."""
+        return self._measured[2]
 
     def at(self, points: Tensor) -> tuple[Tensor, Tensor]:
         """Distance to the face and its unit normal.
@@ -271,6 +401,11 @@ class _Face:
         Returns:
             (distance [B, N], normal [B, N, 3]).
         """
+        distance, normal, _ = self._measure(points)
+        return distance, normal
+
+    def _measure(self, points: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """at, and the length of the field's gradient [B, N]."""
         # eager autograd does not run in inference mode
         no_autograd = torch.is_inference_mode_enabled() and not is_marking()
         if self.has_loop or no_autograd:
@@ -281,7 +416,8 @@ class _Face:
             keep_graph = torch.is_grad_enabled() and needs_grad
             value, slope = point_gradient(self.field, points, keep_graph)
         length = slope.norm(dim=-1).clamp(min=1e-6)
-        return self.sign * value / length, self.sign * slope / length[..., None]
+        distance = self.sign * value / length
+        return distance, self.sign * slope / length[..., None], length
 
 
 def _central_differences(field, points: Tensor, step: Tensor) -> Tensor:
@@ -313,6 +449,18 @@ def _newton_steps(tree: Tree, faces: list[_Face]) -> int:
         if curved and not tree.is_square_cut(flat[0], curved[0]):
             return CURVED_STEPS
     return 0
+
+
+def _square_ball_distance(
+    tree: Tree, faces: tuple[str, ...], side: float, radius: Tensor
+) -> tuple[Tensor, list[Tensor]]:
+    """_ball_distance for faces that are square to each other (Tree.are_square): their distances are coordinates.
+
+    It needs no normals. The axis of a hole has none, but the ball is there too: without it the field would jump to
+    the sharp one in this line.
+    """
+    sides = [side * tree.lift(face, tree.value(face)) + radius for face in faces]
+    return torch.stack(sides, dim=-1).norm(dim=-1) - radius, sides
 
 
 def _ball_distance(

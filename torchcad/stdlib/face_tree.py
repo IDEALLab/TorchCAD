@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import combinations
 
 import torch
 from torch import Tensor
@@ -38,6 +39,9 @@ FOLDED_OPS = (
     | SAME_VALUE_OPS
     | {"select", "inverse", "scale"}
 )
+
+# TapInfo.face of the faces that are planes
+FLAT_FACES = {"flat", "straight"}
 
 NodeCall = Callable[[Shape, Tensor], Tensor]
 
@@ -85,6 +89,8 @@ class Ball:
         touches: [B, N] bool, where the ball is the surface: every side > 0. None: everywhere.
         node: Path of the node where the faces meet.
         room: [B, N] the most the ball may change the top value here, >= 0 (math.inf: no limit).
+        limits: Per touched face: path -> [B, N] value of the other faces of its branch that end the ball elsewhere
+            than their recorded values say, because they are partly hidden.
     """
 
     faces: tuple[str, ...]
@@ -94,6 +100,7 @@ class Ball:
     touches: Tensor | None
     node: str
     room: Tensor | float
+    limits: dict[str, dict[str, Tensor]] = field(default_factory=dict)
 
 
 def same_face(path: str) -> str:
@@ -323,6 +330,71 @@ class Tree:
         axis = self._fixed_axis(plane, meet)
         return axis is not None and axis == self._fixed_axis(cylinder, meet)
 
+    def are_square(self, faces: tuple[str, ...]) -> bool:
+        """True if every two of these faces are square to each other for all parameter values: flat faces along
+        different coordinate axes, or is_square_cut. False if that is not certain. Then lift gives their distances."""
+        return all(self._is_square_pair(*pair) for pair in combinations(faces, 2))
+
+    def _is_square_pair(self, first: str, second: str) -> bool:
+        flat = [face for face in (first, second) if self.is_flat(face)]
+        if len(flat) == 1:
+            return self.is_square_cut(flat[0], second if flat[0] == first else first)
+        meet = self.meeting_node((first, second))
+        axes = [self._fixed_axis(face, meet) for face in flat]
+        return len(flat) == 2 and None not in axes and axes[0] != axes[1]
+
+    def is_flat(self, face: str) -> bool:
+        """True if a face is a plane."""
+        info = self.nodes[face].shape.tap_info
+        return info is not None and info.face in FLAT_FACES
+
+    def has_loop(self, face: str) -> bool:
+        """True if a face's value comes from a solver loop. A loop of a node above counts too: a primitive may compute
+        all its faces in one solve."""
+        return any(node.has_loop for node in [self.nodes[face], *self.ancestors(face)])
+
+    def can_touch(self, first: str, second: str) -> bool:
+        """True if two faces may lie on each other and look at each other, for some parameter values: two flat faces,
+        or two curved ones of the same kind (two circles)."""
+        shapes = [self.nodes[face].shape for face in (first, second)]
+        flat = [self.is_flat(face) for face in (first, second)]
+        if not all(flat):
+            return not any(flat) and shapes[0].op == shapes[1].op is not None
+        meet = self.meeting_node((first, second))
+        axes = [self._fixed_axis(face, meet) for face in (first, second)]
+        if None in axes:
+            return True
+        directions = [self._outward(face, meet) for face in (first, second)]
+        return axes[0] == axes[1] and (
+            None in directions or self.is_opposite(first, second)
+        )
+
+    def is_opposite(self, first: str, second: str) -> bool:
+        """True if two flat faces are parallel and look in opposite directions for all parameter values. False if that
+        is not certain."""
+        meet = self.meeting_node((first, second))
+        axis = self._fixed_axis(first, meet)
+        if axis is None or axis != self._fixed_axis(second, meet):
+            return False
+        directions = [self._outward(face, meet) for face in (first, second)]
+        return None not in directions and directions[0] == -directions[1]
+
+    def _outward(self, face: str, meet: str) -> float | None:
+        """1.0 or -1.0: the direction out of the solid along a flat face's _fixed_axis at node `meet`. None if an op
+        below it may turn it around."""
+        info = self.nodes[face].shape.tap_info
+        if info is None or info.outward is None:
+            return None
+        for node in self.ancestors(face):
+            if node.path == meet:
+                break
+            if node.shape.point_map is not None and node.op not in {
+                "translate",
+                "rotate",
+            }:
+                return None
+        return self.sign(face) * info.outward
+
     def _fixed_axis(self, face: str, meet: str) -> int | None:
         """The coordinate axis at node `meet` of a face's TapInfo.axis_index. None if an op may turn it away from
         the axis, or stretch the face there or further up."""
@@ -434,12 +506,21 @@ class Tree:
         # The rest of each branch bounds the ball: the branch with the touched face, and every other ball on it, moved
         # away to infinity. (With those balls the bound would jump at their seams.)
         heights = [ball.distance / self._scale_above(node.path)]
+        ends = []
         for face in ball.faces:
             branch = next(c for c in node.children if is_inside(face, c))
             away = turn * self._sign_below(face, node.path) * math.inf
             others = [other for other in balls if face not in other.faces]
-            limit = self.evaluate({**changed, face: away}, others, branch)
-            heights.append(turn * _child_sign(node, branch) * limit)
+            sign = turn * _child_sign(node, branch)
+            limits = ball.limits.get(face, {})
+            end = sign * self.evaluate({**changed, face: away}, others, branch)
+            if limits:
+                ends.append(end)
+                moved = {**limits, **changed, face: away}
+                end = sign * self.evaluate(moved, others, branch)
+            heights.append(end)
+        # A branch may end behind the face of another one, which is solid there. Where two end, the ball ends.
+        heights += [largest(pair) for pair in combinations(ends, 2)]
         height = smallest(heights)
         if ball.touches is not None:
             like = self.value(node.path)
