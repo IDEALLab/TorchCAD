@@ -25,11 +25,17 @@ from torch.fx import Node
 
 from torchcad.compiler import softmax
 from torchcad.compiler.compile_env import paused_gc
-from torchcad.compiler.frontend import incremental, iterate_region, record
+from torchcad.compiler.frontend import (
+    gradient_region,
+    incremental,
+    iterate_region,
+    record,
+)
 from torchcad.compiler.frontend.record import TensorMeta, Trace
 from torchcad.compiler.ir import Instr, Tape, TapeBuilder, keep_outputs
 from torchcad.compiler.ops import INPUT_OPS, MAX_LOGSUMEXP, OPS, Imm
 from torchcad.utils.iteration import marked_iterations
+from torchcad.utils.point_gradient import grad_begin, grad_end
 
 aten = torch.ops.aten
 N_TRACE = 4099  # unusual point count: marks the point dim in traced shapes
@@ -1018,6 +1024,9 @@ RULES: dict[object, Callable] = {
     aten.copy_.default: _copy_,
     aten.fill_.Scalar: _fill_,
     operator.getitem: lambda b, node, x, i: x[i],
+    # markers of torchcad.utils.point_gradient
+    grad_begin._opoverload: gradient_region.begin,
+    grad_end._opoverload: gradient_region.end,
 }
 
 # More rules (pow, argmin, factories, sum and gather on top of _sum / _gather, ...) live in solver_rules.

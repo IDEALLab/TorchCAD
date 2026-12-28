@@ -363,8 +363,8 @@ def _sphere_error() -> float:
 
 @pytest.mark.parametrize("error", [_hole_rim_error, _boss_error, _sphere_error])
 def test_curved_edges_are_tori(error):
-    """The rest is the normals' central differences (NORMAL_STEP)."""
-    assert error() < 1e-6
+    """The normals are exact, so the rest is what the Newton steps leave."""
+    assert error() < 1e-10
 
 
 def test_first_step_alone_is_not_enough_for_a_sphere(monkeypatch):
@@ -386,6 +386,44 @@ def test_crossing_cylinders_converge(monkeypatch):
     reference = out(p)
     near = reference.abs() < 0.03
     assert (default - reference)[near].abs().max() < 5e-3 * RADIUS
+
+
+def _lens() -> Shape:
+    balls = [
+        _named(sphere(radius=_t(0.6), center=_t(0.0, 0.0, z)), name)
+        for name, z in (("low", -0.3), ("high", 0.3))
+    ]
+    return _named(intersection(*balls), "lens")
+
+
+@pytest.mark.parametrize("name", ["box", "bracket", "sharp wedge", "lens"])
+def test_limit_changes_nothing_near_the_surface(name, monkeypatch):
+    """A ball may change the field only next to its edge (_room). The surface and the field around it stay."""
+    if name == "box":
+        part, edges = _box("cube", (1.0, 1.2, 0.8)), BOX_EDGES
+    elif name == "bracket":
+        part = _named(union(_plate(), _cylinder("boss", 0.4, -0.2, 0.7)), "part")
+        edges = [["plate/top", "boss_circle"], ["boss/end", "boss_circle"]]
+    elif name == "sharp wedge":  # 20 degrees
+        turned = rotate(
+            _box("b", (6.0, 6.0, 3.0), (0.0, 0.0, -1.5)), axis="y", angle=_t(160.0)
+        )
+        flat = _box("a", (6.0, 6.0, 3.0), (0.0, 0.0, -1.5))
+        part = _named(intersection(flat, _named(turned, "turned")), "part")
+        edges = [["a/top", "b/top"]]
+    else:
+        part, edges = _lens(), [["low", "high"]]
+    p = _points(20000, 1.2)
+    limited = _round(part, edges, 0.15)(p)
+    module = sys.modules["torchcad.stdlib.operations.fillet"]
+    for constant in ("ROOM_SLOPE", "DEPTH", "REACH"):
+        monkeypatch.setattr(module, constant, 1e3)
+    free = _round(part, edges, 0.15)(p)
+    near = free.abs() < 2 * 0.15
+    assert near.any() and torch.equal(limited[near], free[near])
+    assert torch.equal(limited > 0, free > 0)
+    if name != "bracket":
+        assert not torch.equal(limited, free)
 
 
 # ---- gradients, batches, traces ----
@@ -422,6 +460,17 @@ def test_gradients_match_finite_differences():
         behind[i] -= h
         slope = (total(*ahead) - total(*behind)) / (2 * h)
         assert abs(grad.item() - slope.item()) < 1e-3 * abs(slope.item())
+
+
+def test_graph_only_where_needed():
+    """No gradient graph without a tensor that needs one. Inference mode has no autograd: central differences."""
+    p = _points(500, 0.8, (0.0, 0.0, 0.5))
+    part = _bracket(_t(RADIUS), _t(0.4), _t(0.0, 0.0))
+    out = part(p)
+    assert not out.requires_grad
+    assert torch.equal(part(p.clone().requires_grad_()), out)
+    with torch.inference_mode():
+        torch.testing.assert_close(part(p), out, rtol=0, atol=1e-5)
 
 
 def test_batch_equals_single_designs():

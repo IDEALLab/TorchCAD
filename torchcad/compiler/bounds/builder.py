@@ -36,6 +36,7 @@ class BoundBuilder:
         self.inf = b.emit(
             "div", self.one, self.zero
         )  # +inf (a const literal "inf" is not valid C)
+        self.minus_inf = b.emit("neg", self.inf)
         self.unbounded: set[str] = set()  # ops copied without a rule (their L is +inf)
         self._winners: dict[
             int, int
@@ -119,12 +120,15 @@ class BoundBuilder:
             return self.b.emit(ins.op, *args, imm=ins.imm), None
         if _base_op(ins.op) in MONOTONE:
             # Nondecreasing in every arg: the result lies between the op on the lower ends and on the upper ends.
-            lo = self.b.emit(
-                ins.op, *(self.low(v, L) for v, L in zip(args, arg_lips)), imm=ins.imm
-            )
-            hi = self.b.emit(
-                ins.op, *(self.high(v, L) for v, L in zip(args, arg_lips)), imm=ins.imm
-            )
+            lows = [self.low(v, L) for v, L in zip(args, arg_lips)]
+            highs = [self.high(v, L) for v, L in zip(args, arg_lips)]
+            if ins.op == "clamp_tensor" and arg_lips[0] is not None:
+                # clamp(x, lo, hi) is bounded by lo and hi alone: x may be a value without a bound (L = inf or NaN)
+                bounded = self.emit("lt", arg_lips[0], self.inf)
+                lows[0] = self.emit("select", bounded, lows[0], self.minus_inf)
+                highs[0] = self.emit("select", bounded, highs[0], self.inf)
+            lo = self.b.emit(ins.op, *lows, imm=ins.imm)
+            hi = self.b.emit(ins.op, *highs, imm=ins.imm)
             return self.interval(lo, hi)
         k = self.b.emit(ins.op, *args, imm=ins.imm)
         rule = RULES.get(_base_op(ins.op))

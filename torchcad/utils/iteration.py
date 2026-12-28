@@ -39,6 +39,39 @@ def marked_iterations() -> Iterator[None]:
         _marking.reset(token)
 
 
+def is_marking() -> bool:
+    """True while the compiler traces."""
+    return _marking.get()
+
+
+# The innermost watch_iterations block, None outside of one.
+_watcher: contextvars.ContextVar["IterationWatch | None"] = contextvars.ContextVar(
+    "torchcad_iteration_watch", default=None
+)
+
+
+class IterationWatch:
+    """What watch_iterations saw.
+
+    Attributes:
+        has_loop: A fixed_iterations loop ran in the block.
+    """
+
+    def __init__(self) -> None:
+        self.has_loop = False
+
+
+@contextmanager
+def watch_iterations() -> Iterator[IterationWatch]:
+    """See whether a fixed_iterations loop runs inside the block. Only the innermost block sees it."""
+    watch = IterationWatch()
+    token = _watcher.set(watch)
+    try:
+        yield watch
+    finally:
+        _watcher.reset(token)
+
+
 @torch.library.custom_op("torchcad::iterate_begin", mutates_args=())
 def _iterate_begin(carries: list[Tensor]) -> list[Tensor]:
     """Marker before the step: copies of the carries."""
@@ -85,6 +118,9 @@ def fixed_iterations(
     Returns:
         The carries after n_steps steps.
     """
+    watch = _watcher.get()
+    if watch is not None:
+        watch.has_loop = True
     if not _marking.get() or n_steps < 2:
         for _ in range(n_steps):
             carries = tuple(step(*carries))

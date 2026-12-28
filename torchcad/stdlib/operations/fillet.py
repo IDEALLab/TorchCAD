@@ -32,12 +32,15 @@ from torchcad.loader import loadable_shape
 from torchcad.stdlib.face_tree import (
     Ball,
     Tree,
+    largest,
     record_tree,
     smallest,
 )
 from torchcad.stdlib.operations.blend_union import validate_positive
 from torchcad.stdlib.operations.revolve import FAR_BELOW
 from torchcad.utils import validate_tensor
+from torchcad.utils.iteration import is_marking
+from torchcad.utils.point_gradient import point_gradient
 
 DATUM_POLICY = "propagate"
 """Geometry doesn't move (only the edges change): copy datums unchanged. Solid-bound datums are rejected, as in shell."""
@@ -48,7 +51,7 @@ FLAT_FACES = {"flat", "straight"}
 CURVED_STEPS = 2
 # Newton steps from the ball's center to the sharp edge, to see if curved faces meet at all
 EDGE_STEPS = 4
-# step of the differences for the normals, relative to the radius
+# step of the central differences for the normals of a face with a solver loop, relative to the radius
 NORMAL_STEP = 0.01
 # how far a solved ball center may be off, relative to the radius
 SOLVED = 0.1
@@ -56,6 +59,11 @@ SOLVED = 0.1
 MEETS = 0.01
 # two faces with sin^2(angle) below this (about 0.6 deg) are parallel: no edge
 PARALLEL = 1e-4
+# A ball changes the field by at most ROOM_SLOPE * min(depth below DEPTH, distance within REACH), all relative to the
+# radius (_room). So the field is the sharp one away from the edge.
+ROOM_SLOPE = 2.0
+DEPTH = 2.0
+REACH = 4.0
 # the part of a margin that comes from round edges, where they change nothing
 NO_LOSS = -1.0
 
@@ -66,7 +74,10 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
     Round edges with a rolling ball: outside edges lose material, inside edges gain it.
 
     The ball touches both faces of the edge. Where three given edges meet in a corner of three faces, a ball that
-    touches all three rounds the corner. An edge that does not exist at the current parameters changes nothing.
+    touches all three rounds the corner. An edge that does not exist at the current parameters changes nothing. An edge
+    where the ball does not fit (the rim of a pin thinner than the radius) stays sharp. Neither is an error.
+
+    More than a few radii away from the round edges, the field is that of the sharp shape.
 
     Args:
         shape: The shape.
@@ -152,8 +163,31 @@ def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
         distance, sides = _ball_distance(tree.points, touched, side, radius)
         touches = smallest(sides) > 0
         node = tree.meeting_node(group)
-        balls.append(Ball(group, side, distance, sides, touches, node))
+        room = _room(tree, group, node, side, radius)
+        balls.append(Ball(group, side, distance, sides, touches, node, room))
     return balls
+
+
+def _room(
+    tree: Tree, faces: tuple[str, ...], node: str, side: float, radius: Tensor
+) -> Tensor:
+    """[B, N] how much a ball may change the field (Ball.room).
+
+    It must not limit the round surface, only the field away from it. The surface lies at most a radius below the sharp
+    one, where no face is further away than two radii. There the room is at least two radii.
+
+    Args:
+        tree: The recorded shape.
+        faces: The faces the ball touches.
+        node: Path of the node where they meet.
+        side: 1.0 or -1.0 (Ball.side).
+        radius: [B, 1] radius of the ball.
+    """
+    height = side * tree.lift(node, tree.value(node))
+    below = DEPTH * radius + height
+    distances = [tree.lift(face, tree.value(face)).abs() for face in faces]
+    within = REACH * radius - largest(distances)
+    return ROOM_SLOPE * torch.minimum(below, within).clamp(min=0)
 
 
 def _round_edges(tree: Tree, balls: list[Ball]) -> Tensor:
@@ -167,7 +201,8 @@ def _round_edges(tree: Tree, balls: list[Ball]) -> Tensor:
         return cut
     if not cuts:
         return filled
-    return cut + (filled - sharp)
+    # The clamp changes nothing (filled <= sharp <= cut). It gives the compiler a tight bound.
+    return torch.clamp(cut + (filled - sharp), min=filled, max=cut)
 
 
 def _ball_groups(
@@ -215,30 +250,39 @@ class _Face:
         self.is_flat = info is not None and info.face in FLAT_FACES
         self.field = tree.face_field(name)
         self.step = NORMAL_STEP * radius.detach()
+        # The compiler has no tangents through a solver loop. The eager field must use the same normals.
+        # A loop of a node above counts too: a primitive may compute all its faces in one solve.
+        self.has_loop = any(
+            node.has_loop for node in [tree.nodes[name], *tree.ancestors(name)]
+        )
+        self.reads_grad = tree.value(name).requires_grad
         # distance and normal at the points of the call
-        self.here = self.at(tree.points, tree.value(name))
+        self.here = self.at(tree.points.expand(len(radius), -1, -1))
 
-    def at(self, points: Tensor, value: Tensor | None = None) -> tuple[Tensor, Tensor]:
+    def at(self, points: Tensor) -> tuple[Tensor, Tensor]:
         """Distance to the face and its unit normal.
 
         Args:
             points: [B, N, 3] points.
-            value: [B, N] the face's value there, if known.
 
         Returns:
             (distance [B, N], normal [B, N, 3]).
         """
-        if value is None:
+        # eager autograd does not run in inference mode
+        no_autograd = torch.is_inference_mode_enabled() and not is_marking()
+        if self.has_loop or no_autograd:
             value = self.field(points)
-        slope = _gradient(self.field, points, self.step)
+            slope = _central_differences(self.field, points, self.step)
+        else:
+            needs_grad = points.requires_grad or self.reads_grad
+            keep_graph = torch.is_grad_enabled() and needs_grad
+            value, slope = point_gradient(self.field, points, keep_graph)
         length = slope.norm(dim=-1).clamp(min=1e-6)
         return self.sign * value / length, self.sign * slope / length[..., None]
 
 
-def _gradient(field, points: Tensor, step: Tensor) -> Tensor:
-    """Gradient of a field by central differences (exact for flat faces).
-
-    To be replaced by the compiler's forward-mode tangents (torchcad.compiler.ad.forward) once an op can ask for them.
+def _central_differences(field, points: Tensor, step: Tensor) -> Tensor:
+    """Gradient of a field by central differences.
 
     Args:
         field: [B, N, 3] -> [B, N].
@@ -487,7 +531,7 @@ def _ball_margin(tree: Tree, balls: list[Ball], ball: Ball) -> Tensor:
     # the faces it touches do not count against it
     gone = {face: -ball.side * tree.sign(face) * math.inf for face in ball.faces}
     without = tree.evaluate(gone, others)
-    everywhere = replace(ball, distance=math.inf, touches=None)
+    everywhere = replace(ball, distance=math.inf, touches=None, room=math.inf)
     alone = tree.evaluate(gone, [*others, everywhere])
     lo, hi = (without, alone) if ball.side > 0 else (alone, without)
     return _outside_range(value, lo, hi)

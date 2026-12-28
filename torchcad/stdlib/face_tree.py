@@ -16,6 +16,7 @@ from torch import Tensor
 from torchcad.core import Shape, node_call_hook
 from torchcad.frames import Affine, compose_frame
 from torchcad.stdlib.operations.revolve import FAR_BELOW
+from torchcad.utils.iteration import watch_iterations
 
 # value = min over the children
 MIN_OPS = {"union"}
@@ -49,6 +50,7 @@ class Node:
         value: [B, N] its output.
         parent: Path of the caller, None for the top.
         children: Paths of the named nodes it called, in call order.
+        has_loop: Its own code (not the named nodes below) ran a fixed_iterations loop.
     """
 
     path: str
@@ -56,6 +58,7 @@ class Node:
     parent: str | None
     children: list[str] = field(default_factory=list)
     value: Tensor | None = None
+    has_loop: bool = False
 
     @property
     def op(self) -> str | None:
@@ -79,6 +82,7 @@ class Ball:
             or if there is no edge.
         touches: [B, N] bool, where the ball is the surface: every side > 0. None: everywhere.
         node: Path of the node where the faces meet.
+        room: [B, N] the most the ball may change the top value here, >= 0 (math.inf: no limit).
     """
 
     faces: tuple[str, ...]
@@ -87,6 +91,7 @@ class Ball:
     sides: list[Tensor]
     touches: Tensor | None
     node: str
+    room: Tensor | float
 
 
 def same_face(path: str) -> str:
@@ -115,7 +120,9 @@ class _Recorder:
             self.nodes[parent].children.append(path)
         self.stack.append(path)
         try:
-            node.value = self._run(shape, points, evaluate)
+            with watch_iterations() as watch:
+                node.value = self._run(shape, points, evaluate)
+            node.has_loop = watch.has_loop
         finally:
             self.stack.pop()
         return node.value
@@ -405,7 +412,13 @@ class Tree:
             like = self.value(node.path)
             height = torch.as_tensor(height, dtype=like.dtype, device=like.device)
             height = torch.where(ball.touches, height, -FAR_BELOW)
-        return turn * largest([turn * value, height])
+        value = turn * value
+        limit = turn * self.value(node.path) + ball.room / self._scale_above(node.path)
+        if _is_infinite(value) or not isinstance(height, Tensor):
+            return turn * largest([value, smallest([height, limit])])
+        # A clamp, not a max of a min: the compiler has no bound for height, but one for a clamp between bounded
+        # values (compiler/bounds). The octree mesher needs it to skip cells.
+        return turn * torch.clamp(height, min=value, max=torch.maximum(value, limit))
 
     def _combine(
         self, node: Node, changed: dict[str, Tensor | float]
