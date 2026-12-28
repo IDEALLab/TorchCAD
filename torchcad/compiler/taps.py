@@ -147,8 +147,8 @@ class NodeTable:
     nodes: dict[str, NodeInfo]
 
     def resolve(self, tap: str) -> str:
-        """Path of a tap request: a full path, a node name used by exactly one call, or the name of a round face
-        ("part|plate/top|plate/right", see face_name).
+        """Path of a tap request: a full path, a node name used by exactly one call, or the name of a face in labels
+        (see face_name: "part/plate/top" below a fillet, a round face "rounded|plate/top|plate/right").
 
         Args:
             tap: Path or name.
@@ -162,9 +162,7 @@ class NodeTable:
         if tap in self.nodes:
             return tap
         paths = [p for p, n in self.nodes.items() if n.name == tap]
-        paths = paths or [
-            p for p in self.nodes if "|" in p and face_name(self, p) == tap
-        ]
+        paths = paths or [p for p in self.nodes if face_name(self, p) == tap]
         if len(paths) != 1:
             found = (
                 "no node with this path or name"
@@ -709,13 +707,34 @@ def path_nodes(table: NodeTable, face: str) -> Iterator[tuple[NodeInfo, str]]:
 
 
 def face_name(table: NodeTable, path: str) -> str:
-    """The name of a face in labels: its path, but a round edge is its fillet node and the faces it touches, with
-    their paths below the filleted shape: "part|plate/top|plate/right"."""
+    """The name of a face in labels: its path without the fillet nodes above it. A fillet leaves the faces of its shape
+    where they are, so they keep their names: "part/plate/top" stays "part/plate/top" below a fillet "rounded", not
+    "rounded/part/plate/top". A round edge is its fillet node and the faces it touches, with their paths below the
+    filleted shape: "rounded|plate/top|plate/right". If two faces would get the same name, both keep their paths."""
+    name = _shown_name(table, path)
+    same = [p for p in table.nodes if p != path and _shown_name(table, p) == name]
+    return path if same else name
+
+
+def _shown_name(table: NodeTable, path: str) -> str:
+    """face_name before the check that it is the only one."""
     node = table.nodes[path]
-    if node.fillet is None or node.fillet.role != "face":
-        return path
-    assert node.parent is not None, "a fillet calls its faces"
-    return "|".join([node.parent, *(f.partition("/")[2] for f in node.fillet.faces)])
+    if node.fillet is not None and node.fillet.role == "face":
+        assert node.parent is not None, "a fillet calls its faces"
+        faces = (f.partition("/")[2] for f in node.fillet.faces)
+        return "|".join([_without_fillets(table, node.parent), *faces])
+    return _without_fillets(table, path)
+
+
+def _without_fillets(table: NodeTable, path: str) -> str:
+    """A path without the fillet nodes above its last node."""
+    parts = path.split("/")
+    kept = [
+        part
+        for i, part in enumerate(parts[:-1])
+        if table.nodes["/".join(parts[: i + 1])].kind not in FILLET_KINDS
+    ]
+    return "/".join([*kept, parts[-1]])
 
 
 def round_faces(table: NodeTable, fillet: str) -> list[str]:

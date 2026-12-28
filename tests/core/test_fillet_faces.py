@@ -170,7 +170,22 @@ def test_names():
         "part|boss/boss_side|plate/top"
     ]
     assert table.resolve("part|boss/boss_side|plate/top") == round_faces[0]
-    assert taps.face_name(table, "part/sharp/plate/top") == "part/sharp/plate/top"
+    # the fillet leaves the other faces where they are: they keep the names they have without it
+    assert taps.face_name(table, "part/sharp/plate/top") == "sharp/plate/top"
+    assert table.resolve("sharp/plate/top") == "part/sharp/plate/top"
+    assert taps.face_name(table, "part") == "part"
+
+
+def test_a_fillet_below_another_node_keeps_the_names_of_that_node():
+    moved = {"type": "translate", "shape": "part", "offset": [0.1, 0.0, 0.0]}
+    prog = program({**SCENES["bracket"], "moved": moved}, "moved")
+    with taps.record(prog) as recorder:
+        prog.get_shape()(_points(5))
+    table = taps.NodeTable(recorder.nodes)
+    names = [taps.face_name(table, f) for f in table.leaves()]
+    assert "moved/sharp/plate/top" in names
+    assert "moved/part|boss/boss_side|plate/top" in names
+    assert not any(name.startswith("moved/part/") for name in names)
 
 
 def test_names_do_not_depend_on_the_order_of_the_edges():

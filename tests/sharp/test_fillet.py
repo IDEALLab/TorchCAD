@@ -61,14 +61,14 @@ def test_one_box_edge():
     assert ball in _used(labels)
     curves = {pair: s for pair, s in _curves(labels).items() if ball in pair}
     assert curves == {
-        frozenset((ball, "body/cube/top")): True,
-        frozenset((ball, "body/cube/right")): True,
-        frozenset((ball, "body/cube/front")): False,
-        frozenset((ball, "body/cube/back")): False,
+        frozenset((ball, "cube/top")): True,
+        frozenset((ball, "cube/right")): True,
+        frozenset((ball, "cube/front")): False,
+        frozenset((ball, "cube/back")): False,
     }
     # the seam with the top lies at x = 0.5 - radius
     names = labels.face_names
-    seam = {names.index(ball), names.index("body/cube/top")}
+    seam = {names.index(ball), names.index("cube/top")}
     k = [set(pair) for pair in labels.curve_faces.tolist()].index(seam)
     seg = labels.seg[labels.curve_offsets[k] : labels.curve_offsets[k + 1]]
     x: Tensor = result.vertices[0][seg.reshape(-1)]
@@ -136,8 +136,8 @@ def test_box_with_round_corners(shift):
 @pytest.mark.parametrize(
     "scene, side",
     [
-        ("bracket", "body/sharp/boss/boss_side"),
-        ("hole rim", "body/sharp/hole/hole_side"),
+        ("bracket", "sharp/boss/boss_side"),
+        ("hole rim", "sharp/hole/hole_side"),
     ],
 )
 def test_round_rim(scene, side):
@@ -145,7 +145,7 @@ def test_round_rim(scene, side):
     labels = result.labels[0]
     assert error < 1e-9
     (ball,) = [name for name in _used(labels) if "|" in name]
-    top = "body/sharp/plate/top"
+    top = "sharp/plate/top"
     curves = {pair: s for pair, s in _curves(labels).items() if ball in pair}
     assert curves == {frozenset((ball, top)): True, frozenset((ball, side)): True}
     pairs = [{labels.face_names[f] for f in p} for p in labels.curve_faces.tolist()]
@@ -159,9 +159,9 @@ def test_inside_edge_ends_flush_with_the_faces_next_to_it():
     assert error < 1e-9
     ball = "body|plate/top|post/right"
     curves = _curves(result.labels[0])
-    assert not curves[frozenset((ball, "body/sharp/post/front"))]
-    assert not curves[frozenset((ball, "body/sharp/post/back"))]
-    assert curves[frozenset((ball, "body/sharp/post/right"))]
+    assert not curves[frozenset((ball, "sharp/post/front"))]
+    assert not curves[frozenset((ball, "sharp/post/back"))]
+    assert curves[frozenset((ball, "sharp/post/right"))]
 
 
 def test_edge_that_does_not_exist_gives_an_empty_face():
@@ -179,7 +179,7 @@ def test_seams_are_solved_across_the_face():
     prog = _program(SCENES["all box edges"])
     faces = build_faces(prog, None)
     at = {name: i for i, name in enumerate(faces.display)}
-    top, edge = at["body/cube/top"], at["body|right|top"]
+    top, edge = at["cube/top"], at["body|right|top"]
     corner = at["body|back|right|top"]
     assert (top, edge) in faces.seams and (edge, corner) in faces.seams
     assert (top, corner) not in faces.seams  # they touch in a point

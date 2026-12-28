@@ -237,7 +237,7 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
             parent[faces.index(path)] = i
     sub = [(-1, -1, -1)] * n_faces + subs
     display = [taps.face_name(table, f) for f in faces] + [
-        f"{faces[i]}|{faces[a].split('/')[-1]}|{faces[b].split('/')[-1]}"
+        f"{taps.face_name(table, faces[i])}|{faces[a].split('/')[-1]}|{faces[b].split('/')[-1]}"
         for i, a, b in subs
     ]
     related = [
