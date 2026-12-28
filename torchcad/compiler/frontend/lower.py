@@ -697,6 +697,25 @@ def _expand(b, node, x, size, implicit=False):
     return np.broadcast_to(x, target)
 
 
+def _diag_embed(b, node, x, offset=0, dim1=-2, dim2=-1):
+    """x on the diagonal of new last two dims, zeros elsewhere (scale's point map)."""
+    if (offset, dim1, dim2) != (0, -2, -1):
+        raise NotImplementedError(
+            f"diag_embed(offset={offset}, dim1={dim1}, dim2={dim2})"
+        )
+    _check_not_point_dim(node, -1)
+    k = x.shape[-1]
+    out = np.full((*x.shape, k), b.const(0.0), dtype=object)
+    out[..., range(k), range(k)] = x
+    return out
+
+
+def _diagonal(b, node, x, offset=0, dim1=0, dim2=1):
+    _check_not_point_dim(node, dim1)
+    _check_not_point_dim(node, dim2)
+    return np.diagonal(x, offset, dim1, dim2)
+
+
 def _copy_(b, node, dst, src, non_blocking=False):
     # In-place: later users of dst (and of views into it) see the new values.
     dst[...] = np.broadcast_to(src, dst.shape)
@@ -947,6 +966,10 @@ RULES: dict[object, Callable] = {
     aten.select.int: _select,
     aten.slice.Tensor: _slice,
     aten.view.default: _view,
+    # numpy views, like torch
+    aten.transpose.int: lambda b, node, x, dim0, dim1: np.swapaxes(x, dim0, dim1),
+    aten.diagonal.default: _diagonal,
+    aten.diag_embed.default: _diag_embed,
     aten.linspace.default: _linspace,
     aten._to_copy.default: _to_copy,
     aten.stack.default: lambda b, node, xs, dim=0: np.stack(xs, axis=dim),
