@@ -709,6 +709,8 @@ volume.backward()  # radius.grad is close to 4 pi
 On smooth surfaces the gradient converges with the square of `spacing`. At sharp edges it is too small by an error
 proportional to `spacing` (the volume of a box with respect to its size: about 9 % at 32 cells and 4 % at 64).
 
+**Precision.** The mesh is always float32, also when the parameters are float64.
+
 **Limits.** Features thinner than about `spacing` break up. The mesh is uniform, so a large solid part gets many interior
 tets. If the shape reaches the edge of the bounds, a warning asks you to widen them.
 
@@ -720,7 +722,8 @@ cloud.points[0]  # [N, 3], about one point per spacing² of surface
 cloud.normals[0]  # [N, 3] outward
 ```
 
-The points are differentiable. `torchcad point-cloud part.yaml part.ply` writes a PLY or NPZ file.
+The points are differentiable. They are float64 if the parameters are float64, else float32.
+`torchcad point-cloud part.yaml part.ply` writes a PLY or NPZ file.
 
 ## 2D Rasterization
 

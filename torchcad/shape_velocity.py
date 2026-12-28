@@ -124,7 +124,7 @@ def _paired_value_and_gradient(
 
     def chunk(start: int, stop: int) -> tuple[Tensor, Tensor]:
         x = points[:, start:stop].clone().requires_grad_(True)
-        f = sdf_fn(x)
+        f = sdf_fn(x).to(x.dtype)  # float64 params give a float64 field
         if f.shape != x.shape[:2]:
             raise ValueError(
                 f"Field returned shape {tuple(f.shape)} for paired points of shape "

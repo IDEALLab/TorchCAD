@@ -385,7 +385,8 @@ def _stuff_cube(
     h = (xyz_max[0] - xyz_min[0]) / resolution
 
     def sdf(points: Tensor) -> Tensor:
-        return _chunked_sdf_eval(sdf_fn, points)
+        # The lattice is float32. A field with float64 params returns float64.
+        return _chunked_sdf_eval(sdf_fn, points).to(bb_min.dtype)
 
     with torch.no_grad():
         # 1. Cubes: candidates near any row's surface + far cells inside for some row, at the
