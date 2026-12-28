@@ -89,6 +89,8 @@ class Faces:
             be a round face too, e.g. an edge that runs into a corner.
         clashes: Indices of the taps that are > 0 where round edges overlap that cannot be told apart (role "clash"
             of core.FilletTap).
+        margin_taps: Indices of the taps that only a margin reads (taps.MARGIN_ROLES). These cost far more than the
+            other taps together, and no equation reads them: `tap_rows` leaves them out.
         inner: Per row whether it is an inner row of its face (R,) bool (see the module docstring).
         node_path: Per row the path of its node.
         other_path: Per row the path of the sibling's child at that node.
@@ -122,6 +124,7 @@ class Faces:
     relief: Tensor
     seams: dict[tuple[int, int], int]
     clashes: list[int]
+    margin_taps: frozenset[int]
     inner: Tensor
     node_path: list[str]
     other_path: list[str]
@@ -277,6 +280,12 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
             for i, n in enumerate(names)
             if (info := table.nodes[n].fillet) is not None and info.role == "clash"
         ],
+        margin_taps=frozenset(
+            i
+            for i, n in enumerate(names)
+            if (info := table.nodes[n].fillet) is not None
+            and info.role in taps.MARGIN_ROLES
+        ),
         inner=torch.tensor(inner, dtype=torch.bool, device=device),
         node_path=[node for node, _ in found.paths],
         other_path=[other for _, other in found.paths],
@@ -470,11 +479,45 @@ def check_clashes(faces: Faces, points: Tensor, values: Tensor) -> None:
             )
 
 
+def recorded_taps(
+    prog: CADProgram,
+    faces: Faces,
+    points: Tensor,
+    design: Tensor,
+    margins: bool,
+) -> dict[str, Tensor]:
+    """Every tap of faces.names at points, each point for its own design, one field call: the body's built shape,
+    recorded (with several designs on points padded per design).
+
+    Args:
+        prog: The program.
+        faces: The face table.
+        points: (N, 3).
+        design: Design per point (N,).
+        margins: False: the taps that only a margin reads (Faces.margin_taps) are not evaluated and read as zeros.
+
+    Returns:
+        Tap path -> (N,) values.
+    """
+    one_row = faces.designs == 1 or len(points) == 0
+    if one_row:
+        table = points
+    else:
+        table, column = points_by_design(points, design, faces.designs)
+    with taps.record(prog, margins=margins) as recorder:
+        body = prog.get_shape(faces.body)(table)
+    if not margins:
+        zeros = torch.zeros_like(body)
+        for name in faces.taps:
+            recorder.values.setdefault(name, zeros)
+    at = (0,) if one_row else (design, column)
+    return {name: recorder.values[name][at] for name in faces.taps}
+
+
 def tap_values(
     prog: CADProgram, faces: Faces, points: Tensor, design: Tensor
 ) -> Tensor:
-    """Every tap of faces.names at points, each point for its own design, one field call: the body's built shape,
-    recorded (with several designs on points padded per design).
+    """Every tap at points, one field call (see `recorded_taps`).
 
     Args:
         prog: The program.
@@ -485,17 +528,8 @@ def tap_values(
     Returns:
         (len(names), N) values.
     """
-    one_row = faces.designs == 1 or len(points) == 0
-    if one_row:
-        table = points
-    else:
-        table, column = points_by_design(points, design, faces.designs)
-    with taps.record(prog) as recorder:
-        prog.get_shape(faces.body)(table)
-    at = (0,) if one_row else (design, column)
-    return torch.stack([recorder.values[name][at] for name in faces.taps])[
-        faces.tap_index
-    ]
+    found = recorded_taps(prog, faces, points, design, margins=True)
+    return torch.stack(list(found.values()))[faces.tap_index]
 
 
 def tap_rows(
@@ -506,8 +540,9 @@ def tap_rows(
     const: Tensor,
     design: Tensor,
 ) -> tuple[Tensor, Tensor, Tensor]:
-    """Every tap at points, and per point m the combination sum_t coeff[m, t] * tap_t + const[m] with its gradient.
-    One forward and one backward.
+    """The taps at points, and per point m the combination sum_t coeff[m, t] * tap_t + const[m] with its gradient.
+    One forward, and one backward through the taps that a combination reads. None reads a tap that only a margin
+    reads (Faces.margin_taps): these are not evaluated, their values are zeros.
 
     Args:
         prog: The program.
@@ -519,13 +554,29 @@ def tap_rows(
 
     Returns:
         Tap values (len(names), M), combinations (M,) and their gradients (M, 3), detached.
+
+    Raises:
+        RuntimeError: A combination reads a tap of Faces.margin_taps.
     """
     with torch.enable_grad():
         points = points.detach().requires_grad_(True)
-        values = tap_values(prog, faces, points, design)
-        picked = (coeff * values.T).sum(dim=1) + const
-        (gradient,) = torch.autograd.grad(picked.sum(), points)
-    return values.detach(), picked.detach(), gradient
+        found = recorded_taps(prog, faces, points, design, margins=False)
+        values = torch.stack([v.detach() for v in found.values()])[faces.tap_index]
+        if len(points) == 0:
+            return values, const, points.detach()
+        read = [i for i, is_read in enumerate(coeff.any(dim=0).tolist()) if is_read]
+        if not faces.margin_taps.isdisjoint(read):
+            names = [faces.names[i] for i in read if i in faces.margin_taps]
+            raise RuntimeError(
+                f"sharp mesher: an equation reads the margin taps {names}, which are not evaluated here. Please "
+                "report this as a bug."
+            )
+        taps_read = torch.stack([found[faces.names[i]] for i in read])
+        picked = (coeff[:, read] * taps_read.T).sum(dim=1) + const
+        # + 0 * points: a tap that does not depend on the points has a zero gradient, not an error
+        total = picked.sum() + 0 * points.sum()
+        (gradient,) = torch.autograd.grad(total, points)
+    return values, picked.detach(), gradient
 
 
 def margins(

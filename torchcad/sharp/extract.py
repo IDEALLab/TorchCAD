@@ -309,7 +309,8 @@ def jacobian(
         design: Design per point (N,).
 
     Returns:
-        F (N, S), J (N, S, 3), zero at unused slots, and every tap at each used slot's point (len(names), len(point)).
+        F (N, S), J (N, S, 3), zero at unused slots, and the taps at each used slot's point (len(names), len(point)),
+        zeros for those that only a margin reads (see faces.tap_rows).
     """
     values, picked, gradient = tap_rows(
         prog, faces, x[point], coeff, const, design[point]
@@ -601,7 +602,11 @@ def solve_points(
         const[point, slot],
         design,
     )
-    values = values[:, slot == 0]  # every tap at x (slot 0 is used for every point)
+    if faces.margin_taps:  # tap_rows left them out
+        with torch.no_grad():
+            values = tap_values(prog, faces, x, design)
+    else:
+        values = values[:, slot == 0]  # slot 0 is used for every point
     normal, crease = J[:, 6:8], J[:, 8:]
     F, J, _ = pick_seams(F[:, :6], J[:, :6], with_seam)
     used = which >= 0

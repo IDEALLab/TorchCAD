@@ -60,6 +60,8 @@ LOFT_KINDS = {"loft_side"}
 FILLET_KINDS = {"fillet"}
 # a named node that holds a part of a margin, no face
 MARGIN_KINDS = {"fillet_margin"}
+# FilletTap.role of the nodes that only a margin reads: each one folds the whole shape with every round edge again
+MARGIN_ROLES = {"margin", "lost", "clash"}
 # value = max over children (difference: children 1.. negated)
 MAX_KINDS = {
     "intersection",
@@ -190,14 +192,21 @@ class Recorder:
         objects: Path -> the Shape that was called.
         inputs: Path -> the points the call received, [B, N, 3] (B = 1 if shared).
         only: Paths to evaluate, or None (all). See record.
+        margins: False: the MARGIN_ROLES nodes are not evaluated. See record.
 
     Node kinds come from the YAML of the program the node was written in: a node of an imported file
     (`import:`, see CADProgram) takes its kind from that file. An imported shape is called as
     "ns.name" (ns: the import's namespace), and every node below it belongs to that file.
     """
 
-    def __init__(self, prog: CADProgram, only: Iterable[str] | None = None) -> None:
+    def __init__(
+        self,
+        prog: CADProgram,
+        only: Iterable[str] | None = None,
+        margins: bool = True,
+    ) -> None:
         self.only = None if only is None else tuple(only)
+        self.margins = margins
         self.scopes: list[Scope] = [
             Scope.of(prog.config, getattr(prog, "_yaml_dir", None))
         ]  # per open call
@@ -252,8 +261,10 @@ class Recorder:
         )
         if parent is not None:
             self.nodes[parent].children.append(path)
-        if self.only is not None and not any(
-            _related(path, target) for target in self.only
+        is_margin = info.fillet is not None and info.fillet.role in MARGIN_ROLES
+        if (is_margin and not self.margins) or (
+            self.only is not None
+            and not any(_related(path, target) for target in self.only)
         ):
             self.objects[path] = shape
             self.inputs[path] = points if points.dim() == 3 else points[None]
@@ -319,7 +330,9 @@ class Scope:
 
 
 @contextmanager
-def record(prog: CADProgram, only: Iterable[str] | None = None) -> Iterator[Recorder]:
+def record(
+    prog: CADProgram, only: Iterable[str] | None = None, margins: bool = True
+) -> Iterator[Recorder]:
     """Record every named Shape call (eager or traced) while the context is open.
 
     Sets torchcad.core.node_call_hook (a context variable: thread- and task-safe). Unnamed
@@ -334,18 +347,20 @@ def record(prog: CADProgram, only: Iterable[str] | None = None) -> Iterator[Reco
     Args:
         prog: Program whose YAML gives the node kinds.
         only: Node paths to evaluate (as the recorder names them), or None: all. Eager only.
+        margins: False: what a fillet computes only for margins (MARGIN_ROLES) is in the table, but not evaluated.
+            No other value reads it. Eager only.
 
     Yields:
         The Recorder.
 
     Raises:
-        RuntimeError: `only` while a compiler trace is active (the zeros would be in the kernel).
+        RuntimeError: `only` or margins=False while a compiler trace is active (the zeros would be in the kernel).
     """
-    if only is not None and _tracing():
+    if (only is not None or not margins) and _tracing():
         raise RuntimeError(
-            "taps.record(only=...) is eager only: a compiler trace is active."
+            "taps.record(only=..., margins=False) is eager only: a compiler trace is active."
         )
-    rec = Recorder(prog, only)
+    rec = Recorder(prog, only, margins)
     token = node_call_hook.set(rec.call)
     recording = recording_taps.set(True)
     try:

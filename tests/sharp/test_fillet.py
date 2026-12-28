@@ -6,7 +6,14 @@ from torch import Tensor
 
 from tests.core.test_fillet_faces import CUBE, PLATE, SCENES, _box, _fillet
 from torchcad.program import CADProgram
-from torchcad.sharp.faces import build_faces, combo_equations
+from torchcad.sharp import faces as sharp_faces
+from torchcad.sharp.faces import (
+    build_faces,
+    combo_equations,
+    recorded_taps,
+    tap_rows,
+    tap_values,
+)
 from torchcad.sharp.labels import Labels
 
 from .scenes import BOUNDS
@@ -180,6 +187,48 @@ def test_seams_are_solved_across_the_face():
     assert plain == ({top: 1.0}, -1) and seam[1] == faces.seams[top, edge]
     rows = [row for _, row in combo_equations(faces, [corner, edge, top])]
     assert rows == [-1, faces.seams[top, edge], faces.seams[edge, corner]]
+
+
+def test_the_solves_do_not_evaluate_the_margins(monkeypatch):
+    """The margin taps of a fillet cost the square of its number of edges. Only the labels and checks read them."""
+    passes = []
+
+    def counted(*args, margins: bool):
+        passes.append(margins)
+        return recorded_taps(*args, margins=margins)
+
+    monkeypatch.setattr(sharp_faces, "recorded_taps", counted)
+    _mesh(SCENES["one box edge"])
+    assert len(passes) > 10 and sum(passes) <= 3
+
+
+def test_tap_rows_without_the_margins_equal_the_full_pass():
+    prog = _program(SCENES["three edges at a corner"])
+    faces = build_faces(prog, None)
+    points = torch.rand(200, 3, dtype=torch.float64) - 0.5
+    design = torch.zeros(200, dtype=torch.long)
+    full = tap_values(prog, faces, points, design)
+    margin = torch.zeros(len(faces.names), dtype=torch.bool)
+    margin[list(faces.margin_taps)] = True
+    coeff = torch.rand(200, len(faces.names), dtype=torch.float64) * ~margin
+    values, picked, gradient = tap_rows(
+        prog, faces, points, coeff, points.new_zeros(200), design
+    )
+    assert margin.any() and not values[margin].any()
+    assert torch.equal(values[~margin], full[~margin])
+    x = points.clone().requires_grad_()
+    want = (coeff * tap_values(prog, faces, x, design).T).sum(dim=1)
+    torch.testing.assert_close(picked, want.detach())
+    torch.testing.assert_close(gradient, torch.autograd.grad(want.sum(), x)[0])
+
+
+def test_an_equation_that_reads_a_margin_tap_is_an_error():
+    faces = build_faces(prog := _program(SCENES["one box edge"]), None)
+    coeff = torch.zeros(4, len(faces.names), dtype=torch.float64)
+    coeff[:, 0] = coeff[1, min(faces.margin_taps)] = 1.0
+    points = torch.rand(4, 3, dtype=torch.float64)
+    with pytest.raises(RuntimeError, match="reads the margin taps"):
+        tap_rows(prog, faces, points, coeff, points.new_zeros(4), torch.zeros(4).long())
 
 
 def test_two_designs():
