@@ -40,5 +40,5 @@ def axis_plane(
         batch_size=batch_size,
         device=offset.device,
         name=name,
-        tap_info=TapInfo(face=label),
+        tap_info=TapInfo(face=label, axis_index=axis),
     )

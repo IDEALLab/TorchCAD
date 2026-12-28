@@ -190,7 +190,7 @@ def split_labels(
             ),
             face_offsets=offsets + len(free),
             face_names=list(faces.display),
-            face_parent=faces.sub[:, 0].to(device),
+            face_parent=faces.parent.to(device),
             seg=labels.seg[seg_start:seg_end] - node_start,
             seg_curve=labels.seg_curve[seg_start:seg_end] - curve_start,
             curve_offsets=labels.curve_offsets[curve_start : curve_end + 1] - seg_start,
@@ -274,7 +274,7 @@ def feature_meshes(
     mesh, _ = compact(slot_major(mesh))
     slots = ext.slots
     display = [n for k, _ in slots.pairs for n in slots.faces[k].display]
-    labels = build_labels(mesh, display, slots.sub[:, 0])
+    labels = build_labels(mesh, display, slots.parent)
     labels.curve_smooth = curve_smooth(
         prog, slots, mesh.points, labels, ext.edge_points
     )

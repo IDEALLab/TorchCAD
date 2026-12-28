@@ -85,10 +85,11 @@ def only(outputs: dict[str, Tensor]) -> Tensor:
 def test_tape_equals_eager(
     chain: str, steps: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Field, d / d points and d / d every param, for a batch of designs (fp64: differences are rounding)."""
+    """Field, d / d points and d / d every param, for a batch of designs (fp64: differences are rounding). Every chain
+    with and without more Newton steps, whichever the op would pick for it."""
     dtype = torch.float64
     module = sys.modules["torchcad.stdlib.operations.fillet"]
-    monkeypatch.setattr(module, "CURVED_STEPS", steps)
+    monkeypatch.setattr(module, "_newton_steps", lambda tree, faces: steps)
     prog = bracket(CHAINS[chain], dtype)
     incremental.clear()
     compiled = compile_program(prog, "cpu", dtype)

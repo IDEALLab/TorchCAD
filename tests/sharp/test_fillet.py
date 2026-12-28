@@ -68,6 +68,45 @@ def test_one_box_edge():
     assert (x[:, 0] - 0.35).abs().max() < 1e-7 and (x[:, 2] - 0.5).abs().max() < 1e-7
 
 
+@pytest.mark.parametrize(
+    "scene, parts", [("one box edge", 1), ("three edges at a corner", 4)]
+)
+def test_the_fillet_is_the_parent_of_its_round_faces(scene, parts):
+    """As a blend and its sub-faces: the fillet is a face without triangles of its own."""
+    result, _ = _mesh(SCENES[scene])
+    labels = result.labels[0]
+    names, parent = labels.face_names, labels.face_parent.tolist()
+    whole = names.index("body")
+    children = [name for name, p in zip(names, parent) if p == whole]
+    assert children == [name for name in names if name.startswith("body|")]
+    assert len(children) == parts and set(children) <= _used(labels)
+    assert {p for p, name in zip(parent, names) if name not in children} == {-1}
+    assert "body" not in _used(labels)
+
+
+def test_a_fillet_under_a_blend_is_split_by_its_round_faces():
+    """The blend's sub-faces name the round edge, not the fillet node, which owns nothing."""
+    shapes = {
+        **CUBE,
+        "round": _fillet("cube", ["top", "right"]),
+        "ball": {"type": "sphere", "radius": 0.3, "center": [0, 0, 0.6]},
+        "part": {
+            "type": "blend_union",
+            "kind": "cubic",
+            "shapes": ["round", "ball"],
+            "radius": 0.1,
+        },
+    }
+    faces = build_faces(_program(shapes), None)
+    at = {name: i for i, name in enumerate(faces.display)}
+    fillet, blend = at["body/round"], at["body"]
+    assert fillet in faces.blends and blend in faces.blends
+    assert all(fillet not in sub[1:] for sub in faces.subs)
+    assert faces.parent[at["body/round|right|top"]] == fillet
+    of_blend = [i for i, sub in enumerate(faces.subs) if sub[0] == blend]
+    assert len(of_blend) == 7 and (faces.parent[of_blend] == blend).all()
+
+
 @pytest.mark.parametrize("shift", [0.0, 0.03])
 def test_box_with_round_corners(shift):
     """Where a corner ball touches a flat face, two round edges meet in a point. On a coarse grid the mesher can put a
@@ -123,6 +162,9 @@ def test_edge_that_does_not_exist_gives_an_empty_face():
     labels = result.labels[0]
     ball = "body|boss/boss_side|plate/top"
     assert ball in labels.face_names and ball not in _used(labels)
+    assert labels.face_parent[labels.face_names.index(ball)] == labels.face_names.index(
+        "body"
+    )
 
 
 def test_seams_are_solved_across_the_face():

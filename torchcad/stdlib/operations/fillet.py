@@ -47,7 +47,9 @@ DATUM_POLICY = "propagate"
 
 # faces whose first ball position is exact (TapInfo.face)
 FLAT_FACES = {"flat", "straight"}
-# more Newton steps to the ball's center if a face is not flat
+# More Newton steps to the ball's center for curved faces (_newton_steps). A plane square to a cylinder needs none. A
+# tilted one does: without them the surface is off by 2% of the radius at 30 degrees and 5% at 45 (radius = half of the
+# cylinder's).
 CURVED_STEPS = 2
 # Newton steps from the ball's center to the sharp edge, to see if curved faces meet at all
 EDGE_STEPS = 4
@@ -160,7 +162,8 @@ def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
     for group in sorted(outside + inside):
         side = 1.0 if group in outside else -1.0
         touched = [faces[name] for name in group]
-        distance, sides = _ball_distance(tree.points, touched, side, radius)
+        steps = _newton_steps(tree, touched)
+        distance, sides = _ball_distance(tree.points, touched, side, radius, steps)
         touches = smallest(sides) > 0
         node = tree.meeting_node(group)
         room = _room(tree, group, node, side, radius)
@@ -299,19 +302,34 @@ def _central_differences(field, points: Tensor, step: Tensor) -> Tensor:
     return torch.stack(slopes, dim=-1)
 
 
+def _newton_steps(tree: Tree, faces: list[_Face]) -> int:
+    """Newton steps after the first one: 0 if the first one is exact for every two of the faces (both flat, or a plane
+    square to a cylinder), else CURVED_STEPS. Known from the structure, the same for all parameter values."""
+    for pair in combinations(faces, 2):
+        flat = [face.name for face in pair if face.is_flat]
+        curved = [face.name for face in pair if not face.is_flat]
+        if len(curved) == 2:
+            return CURVED_STEPS
+        if curved and not tree.is_square_cut(flat[0], curved[0]):
+            return CURVED_STEPS
+    return 0
+
+
 def _ball_distance(
-    points: Tensor, faces: list[_Face], side: float, radius: Tensor
+    points: Tensor, faces: list[_Face], side: float, radius: Tensor, steps: int
 ) -> tuple[Tensor, list[Tensor]]:
     """Distance to the ball that touches the faces from inside the solid (side -1.0: from outside).
 
     The center lies where all distances are -radius. For flat faces one linear solve gives it. For curved faces this
-    is the first Newton step, and CURVED_STEPS more follow.
+    is the first Newton step, and more follow. The center is checked if it may be wrong: after more steps, and inside a
+    cylinder (one thinner than the ball has its center past the axis).
 
     Args:
         points: [B, N, 3] points.
         faces: Two or three faces.
         side: 1.0 or -1.0.
         radius: [B, 1] radius of the ball.
+        steps: Newton steps after the first one.
 
     Returns:
         (distance [B, N], per face [B, N] the point's distance to the plane through the ball's center and its other
@@ -323,9 +341,10 @@ def _ball_distance(
     duals, solvable = _dual_vectors(normals)
     offset = _combine([d + radius for d in distances], duals)  # center to point
 
-    if not all(face.is_flat for face in faces) and CURVED_STEPS > 0:
+    inside_cylinder = any(not face.is_flat and side * face.sign > 0 for face in faces)
+    if steps > 0 or inside_cylinder:
         center = points - offset
-        for _ in range(CURVED_STEPS):
+        for _ in range(steps):
             distances, normals = _faces_at(faces, side, center)
             duals, _ = _dual_vectors(normals)
             move = -_combine([d + radius for d in distances], duals)
@@ -338,8 +357,9 @@ def _ball_distance(
         distances, normals = _faces_at(faces, side, center)
         duals, solvable = _dual_vectors(normals)
         solved = _all_below([d + radius for d in distances], SOLVED * radius)
-        meet = _faces_meet(faces, side, center, duals, radius)
-        solvable = solvable & solved & meet
+        solvable = solvable & solved
+        if steps > 0:  # else they are a plane and a cylinder across it, which meet
+            solvable = solvable & _faces_meet(faces, side, center, duals, radius)
         offset = points - center
 
     sides = []

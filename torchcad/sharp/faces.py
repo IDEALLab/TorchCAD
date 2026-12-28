@@ -16,7 +16,8 @@ A loft of two different profiles is split the same way: its side S = (1 - t) sta
 sub-faces S|fa|fb for every face fa of the start profile and fb of the end profile; one owns where fa owns in the
 start profile and fb in the end profile. Pairs that never meet own nothing (empty faces).
 
-Round edges (fillet): each is a plain face with a field of its own (display name "part|plate/top|plate/right"). Its
+Round edges (fillet): each is a plain face with a field of its own (display name "part|plate/top|plate/right"). The
+fillet node ("part") is their parent and owns nothing, as a blend. A round face's
 rows are single taps that the fillet computes (taps.fillet_margins), a row whose sibling has the sign 0. The rows of a
 face of the filleted shape stay as they are, plus one for what round edges take from it. Where a round edge ends on a
 face, that face grows past its own edge: its rows then give way to a relief tap, min(row, relief). The seam of a round
@@ -96,8 +97,9 @@ class Faces:
         rows: The rows on the host: (face, mine, mine_sign, other, other_sign).
         sub: Per face (blend, fa, fb) face indices for a sub-face, -1 for a plain face (count, 3).
         subs: The same on the host.
-        blends: Indices of the faces that own nothing (their sub-faces do): blends, loft sides and the profile
-            faces under a loft side. Empty when there are no sub-faces.
+        blends: Indices of the faces that own nothing: fillet nodes (their round faces do), and if there are
+            sub-faces, blends, loft sides and the profile faces under a loft side (their sub-faces do).
+        parent: Per face (count,): the blend of a sub-face, the fillet node of a round face, else -1.
         related: (count, count) bool: same blend parent or tap paths in an ancestor relation. A flip edge of
             related faces is never a coplanar seam (extract.coincident).
         loft_sides: Indices of the loft sides among the blends (see the module docstring).
@@ -129,6 +131,7 @@ class Faces:
     sub: Tensor
     subs: list[tuple[int, int, int]]
     blends: list[int]
+    parent: Tensor
     related: Tensor
     loft_sides: list[int]
 
@@ -222,6 +225,13 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
     void = blends + [
         j for j in plain if any(_inside(faces[j], faces[i]) for i in loft_sides)
     ]
+    fillets = [
+        i for i, p in enumerate(faces) if table.nodes[p].kind in taps.FILLET_KINDS
+    ]
+    parent = [-1] * n_faces + [i for i, _, _ in subs]
+    for i in fillets:
+        for path in taps.round_faces(table, faces[i]):
+            parent[faces.index(path)] = i
     sub = [(-1, -1, -1)] * n_faces + subs
     display = [taps.face_name(table, f) for f in faces] + [
         f"{faces[i]}|{faces[a].split('/')[-1]}|{faces[b].split('/')[-1]}"
@@ -275,7 +285,8 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
         rows=rows,
         subs=sub,
         sub=torch.tensor(sub, dtype=torch.int64, device=device).reshape(-1, 3),
-        blends=void if n_subs else [],
+        blends=fillets + (void if n_subs else []),
+        parent=torch.tensor(parent, dtype=torch.int64, device=device),
         related=torch.tensor(related, dtype=torch.bool, device=device).reshape(
             count, count
         ),
@@ -421,7 +432,9 @@ def blend_subfaces(
     """
     split = taps.BLEND_KINDS | taps.LOFT_KINDS
     blends = [i for i, p in enumerate(faces) if table.nodes[p].kind in split]
-    plain = [j for j in range(len(faces)) if j not in blends]
+    # a fillet node owns nothing, its round faces are plain faces
+    whole = split | taps.FILLET_KINDS
+    plain = [j for j, p in enumerate(faces) if table.nodes[p].kind not in whole]
     subs = []
     for i in blends:
         child_a, child_b = table.nodes[faces[i]].children
@@ -583,7 +596,7 @@ def margins(
     )
     out[torch.tensor(faces.blends, device=out.device)] = (
         torch.inf
-    )  # the blend owns nothing: its sub-faces do
+    )  # a blend or a fillet node owns nothing: its sub-faces do
     return out
 
 
@@ -803,6 +816,7 @@ class Slots:
         local: Per global face its face in its body's table (count,).
         sign: Per global face (count,), as Faces.sign.
         sub: Per global face (count, 3), as Faces.sub in global ids.
+        parent: Per global face (count,), as Faces.parent in global ids.
     """
 
     bodies: list[str | None]
@@ -817,6 +831,7 @@ class Slots:
     local: Tensor
     sign: Tensor
     sub: Tensor
+    parent: Tensor
 
     def related(self, a: Tensor, b: Tensor) -> Tensor:
         """Per pair of global faces whether they are related (see Faces.related); faces of two slots are not.
@@ -880,6 +895,10 @@ def build_slots(prog: CADProgram, bodies: list[str | None]) -> Slots:
         return torch.cat(values).to(device)
 
     sub = [torch.where(f.sub >= 0, f.sub + first[s], -1) for s, f in enumerate(tables)]
+    parent = [
+        torch.where(f.parent >= 0, f.parent + first[s], -1)
+        for s, f in enumerate(tables)
+    ]
     count = first[-1]
     return Slots(
         bodies=list(bodies),
@@ -897,6 +916,7 @@ def build_slots(prog: CADProgram, bodies: list[str | None]) -> Slots:
         local=cat([torch.arange(f.count) for f in tables]),
         sign=cat([f.sign for f in tables]),
         sub=cat(sub).reshape(-1, 3),
+        parent=cat(parent),
     )
 
 

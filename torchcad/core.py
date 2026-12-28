@@ -80,7 +80,8 @@ class TapInfo:
             scale): it keeps round faces round.
         axis: A node that declares the axis of its round faces (a circle, a revolve): () -> (point [B, 3],
             direction [B, 3]) in the points this Shape receives. Mapped to the world by taps.face_axis.
-        axis_index: The coordinate axis (0, 1, 2) that axis runs along, known when the Shape is built.
+        axis_index: The coordinate axis (0, 1, 2) that axis runs along, known when the Shape is built. Of a flat face:
+            the axis of its normal. Of a rotate around a coordinate axis: that axis.
         fillet: Nodes that a fillet calls only: what they hold.
     """
 

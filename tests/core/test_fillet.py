@@ -367,6 +367,81 @@ def test_curved_edges_are_tori(error):
     assert error() < 1e-10
 
 
+def test_plane_square_to_a_cylinder_takes_no_steps(monkeypatch):
+    """The step count makes no difference to it, but to a sphere."""
+    _set_steps(monkeypatch, 0)
+    assert _hole_rim_error() < 1e-14 and _boss_error() < 1e-14
+    _set_steps(monkeypatch, 2)
+    assert _hole_rim_error() < 1e-14 and _boss_error() < 1e-14
+
+
+@pytest.mark.parametrize("angle", [30.0, 90.0])
+def test_tilted_hole_converges(angle, monkeypatch):
+    """A tilted cylinder takes its steps: the default against many. The first step alone is not enough."""
+    hole = _named(
+        rotate(_cylinder("hole", 0.4, -3.0, 3.0), axis="x", angle=_t(angle)), "tilted"
+    )
+    part = _named(difference(_plate(), hole), "part")
+    out = _round(part, [["plate/top", "hole_circle"]], 0.1)
+    p = _points(20000, 0.9) * torch.tensor([1.0, 1.0, 0.3])
+    default = out(p)
+    _set_steps(monkeypatch, 12)
+    reference = out(p)
+    _set_steps(monkeypatch, 0)
+    first = out(p)
+    near = (reference.abs() < 0.03) & (reference != part(p))
+    assert near.sum() > 100
+    assert (default - reference)[near].abs().max() < 5e-6
+    assert (first - reference)[near].abs().max() > 1e-3
+
+
+def _drilled(change, both=None, face="plate/top") -> bool:
+    """Whether the first step counts as exact for a hole that `change` moves (`both`: moves the plate too)."""
+    hole = _named(change(_cylinder("hole", 0.4, -1.0, 1.0)), "moved")
+    part = _named(difference(_plate(), hole), "part")
+    if both is not None:
+        part = _named(both(part), "all")
+    tree = record_tree(part, _points(5, 1.0)[None])
+    (plane,), (side,) = tree.resolve(face), tree.resolve("hole_circle")
+    return tree.is_square_cut(plane, side)
+
+
+def test_square_cut_is_known_from_the_structure():
+    def shift(s: Shape) -> Shape:
+        return translate(s, offset=_t(0.1, 0.2, 0.0))
+
+    def spin(s: Shape) -> Shape:
+        return rotate(s, axis="z", angle=_t(40.0))
+
+    def tilt(s: Shape) -> Shape:
+        return rotate(s, axis="x", angle=_t(0.0))  # the angle may change
+
+    def turn(s: Shape) -> Shape:
+        return rotate(s, rotation_vector=_t(0.0, 0.0, 0.0))
+
+    def grow(s: Shape) -> Shape:
+        return scale(s, factor=_t(1.2))
+
+    def stretch(s: Shape) -> Shape:
+        return scale(s, factor=_t(1.2, 1.0, 1.0))
+
+    assert all(_drilled(change) for change in (shift, spin, grow))
+    assert not any(_drilled(change) for change in (tilt, turn, stretch))
+    # an op above both moves them together
+    assert _drilled(shift, tilt) and _drilled(shift, turn) and _drilled(shift, grow)
+    assert not _drilled(shift, stretch)
+    # a plane along the axis
+    assert not _drilled(shift, face="plate/right")
+
+
+@pytest.mark.parametrize("radius", [0.19, 0.21, 0.5])
+def test_rim_of_a_pin_thinner_than_the_ball_stays_sharp(radius):
+    pin = _cylinder("pin", 0.2, 0.0, 1.0)
+    p = _points(20000, 0.4, (0.0, 0.0, 0.9))
+    out = _round(pin, [["end", "pin_circle"]], radius)(p)
+    assert torch.equal(out, pin(p)) == (radius > 0.2)
+
+
 def test_first_step_alone_is_not_enough_for_a_sphere(monkeypatch):
     _set_steps(monkeypatch, 0)
     assert _sphere_error() > 1e-3

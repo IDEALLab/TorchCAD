@@ -472,7 +472,7 @@ def describe(labels: FeatureLabels, kind: str, index: int) -> tuple[str, str]:
         text = f"<b>Face {index}</b><br>{face_line(index)}"
         parent = int(labels.face_parent[index])
         if parent >= 0:
-            text += f"<br>sub-face of blend {names[parent]}"
+            text += f"<br>sub-face of {names[parent]}"
         return text, names[index]
     if kind == "curve":
         a, b = (int(f) for f in labels.curve_faces[index])

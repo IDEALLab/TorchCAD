@@ -68,6 +68,10 @@ SCENES = {
         **CUBE,
         "part": _fillet("cube", ["top", "right"], ["top", "front"]),
     },
+    "three edges at a corner": {
+        **CUBE,
+        "part": _fillet("cube", ["top", "right"], ["top", "back"], ["right", "back"]),
+    },
     "bracket": _boss(0.6),
     "boss lower than the radius": _boss(0.08),
     "sunk boss": _boss(-0.05),
@@ -269,6 +273,44 @@ def test_one_face_owns_every_surface_point(scene, offset):
     assert owns[is_round].any() == (scene not in EMPTY)
 
 
+@pytest.mark.parametrize(
+    "scene, parts",
+    [
+        ("one box edge", {"right|top"}),
+        (
+            "three edges at a corner",
+            {"back|right", "back|top", "right|top", "back|right|top"},
+        ),
+        ("bracket", {"boss/boss_side|plate/top"}),
+    ],
+)
+def test_the_fillet_name_means_all_round_faces(scene, parts):
+    """The name of the fillet owns what any of its round edges and corners owns: all the fillet changed."""
+    prog = program(SCENES[scene], "part")
+    x = _surface(prog)
+    table, values, _, _ = _record(prog, x)
+    names = [taps.face_name(table, f) for f in taps.round_faces(table, "part")]
+    assert set(names) == {f"part|{part}" for part in parts}
+    whole = taps.margin(table, values, "part")[0].detach()
+    each = torch.stack([taps.margin(table, values, n)[0].detach() for n in names])
+    assert ((whole < 0) == (each < 0).any(dim=0)).all()
+    clear = whole.abs() > NEAR_A_CURVE
+    sharp = values[table.nodes["part"].children[0]][0].detach()
+    is_round = sharp.abs() > 1e-6
+    assert is_round.any() and torch.equal((whole < 0)[clear], is_round[clear])
+    # the taps it says it needs are enough
+    needed = {p: values[p] for p in taps.margin_taps(table, "part")}
+    assert torch.equal(taps.margin(table, needed, "part")[0], whole)
+
+
+def test_an_edge_that_does_not_exist_owns_nothing_under_both_names():
+    prog = program(SCENES["sunk boss"], "part")
+    x = _surface(prog)
+    table, values, _, _ = _record(prog, x)
+    for name in ("part", "part|boss/boss_side|plate/top"):
+        assert (taps.margin(table, values, name) > 0).all()
+
+
 def test_a_face_keeps_its_part_and_loses_the_strip():
     prog = program(SCENES["one box edge"], "part")
     x = torch.tensor([[0.0, 0.1, 0.5], [0.3, 0.1, 0.5], [0.4, 0.1, 0.5]])
@@ -363,3 +405,5 @@ def test_a_face_that_the_fillet_removed_is_reported():
 def test_constraint_on_a_round_face_is_refused():
     with pytest.raises(NotImplementedError, match=r"body\|right\|top.*fillet 'body'"):
         _touch(_cap(1.0, ["top", "right"]), "body|right|top").evaluate_constraints()
+    with pytest.raises(NotImplementedError, match="'body' is a fillet"):
+        _touch(_cap(1.0, ["top", "right"]), "body").evaluate_constraints()

@@ -26,6 +26,8 @@ MAX_OPS = {"intersection", "difference", "extrude", "revolve"}
 SHARP_BOX_OPS = {"box_sharp", "rectangle_sharp"}
 # ... and the Euclidean distance outside
 EXACT_BOX_OPS = {"box", "rectangle"}
+# moves along or mirrors at the coordinate axes: a coordinate direction stays one
+KEEPS_AXES = {"translate", "mirror", "scale"}
 # value = value of the one child
 SAME_VALUE_OPS = {"translate", "rotate", "mirror", "add_port"}
 FOLDED_OPS = (
@@ -308,6 +310,37 @@ class Tree:
                 "depending on the angles, which is not supported"
             )
         return (meet.op not in MIN_OPS) == (self._sign_below(meet.path, None) > 0)
+
+    def is_square_cut(self, plane: str, cylinder: str) -> bool:
+        """True if a flat face is square to a face that is a straight cylinder, for all parameter values.
+
+        Known from the structure only: a circle (its field is an endless cylinder along its axis) and a flat face with
+        its normal along the same coordinate axis, below ops that keep both. False if that is not certain.
+        """
+        if self.nodes[cylinder].shape.op != "circle":
+            return False
+        meet = self.meeting_node((plane, cylinder))
+        axis = self._fixed_axis(plane, meet)
+        return axis is not None and axis == self._fixed_axis(cylinder, meet)
+
+    def _fixed_axis(self, face: str, meet: str) -> int | None:
+        """The coordinate axis at node `meet` of a face's TapInfo.axis_index. None if an op may turn it away from
+        the axis, or stretch the face there or further up."""
+        info = self.nodes[face].shape.tap_info
+        axis = None if info is None else info.axis_index
+        is_below = True
+        for node in self.ancestors(face):
+            is_below = is_below and node.path != meet
+            if node.shape.point_map is None:
+                continue
+            move = node.shape.tap_info
+            if move is None or not move.similarity:
+                return None
+            # above the meeting node both faces turn together
+            turns = node.op not in KEEPS_AXES and move.axis_index != axis
+            if is_below and turns:
+                return None
+        return axis
 
     def meeting_node(self, faces: tuple[str, ...]) -> str:
         """Path of the lowest node above all of these faces."""

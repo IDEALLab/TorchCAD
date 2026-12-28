@@ -86,6 +86,8 @@ FACE_TYPES = {
     # free: a 2D edge that is neither straight nor a circle. Extruded: freeform. Revolved: axial.
     "neural2d": "free",
     "bezier_halfplane": "free",
+    # all round edges and corners of the op together. Each one is a face of its own too (face_name).
+    "fillet": "fillet",
 }
 # 2D edge kind -> kind of the side face extrude makes of it
 EXTRUDED = {"round": "axial", "straight": "flat", "free": "freeform"}
@@ -124,7 +126,7 @@ class NodeInfo:
     affine: bool = False
     # ... that keeps angles for all params (TapInfo.similarity)
     similarity: bool = False
-    # the coordinate axis of its declared axis (TapInfo.axis_index), else None
+    # TapInfo.axis_index: the coordinate axis of its declared axis, its normal or its rotation, else None
     axis_index: int | None = None
     # SELECT_KINDS only: [B] bool, True where the node is a min
     is_min: Tensor | None = None
@@ -553,13 +555,18 @@ def face_kind(table: NodeTable, face: str) -> str | None:
 
     Raises:
         ValueError: An op on the face's path that is not on the whitelist for its kind.
-        NotImplementedError: A round face of a fillet: it has no kind that a constraint can use.
+        NotImplementedError: A fillet or one of its round faces: it has no kind that a constraint can use.
     """
     path = table.resolve(face)
     node = table.nodes[path]
     kind = node.face
     if kind is None:
         return None
+    if node.kind in FILLET_KINDS:
+        raise NotImplementedError(
+            f"face {path!r} is a fillet, all its round edges: constraints on a fillet face are not supported. Use one of "
+            "the faces next to it."
+        )
     if node.fillet is not None:
         raise NotImplementedError(
             f"face {face_name(table, path)!r} is a round edge of fillet {node.parent!r}: constraints on a fillet face "
@@ -696,6 +703,15 @@ def face_name(table: NodeTable, path: str) -> str:
     return "|".join([node.parent, *(f.partition("/")[2] for f in node.fillet.faces)])
 
 
+def round_faces(table: NodeTable, fillet: str) -> list[str]:
+    """Paths of the round edges and corners of a fillet node."""
+    return [
+        path
+        for path in table.nodes[fillet].children
+        if (info := table.nodes[path].fillet) is not None and info.role == "face"
+    ]
+
+
 @dataclass(frozen=True)
 class FilletMargins:
     """The taps in the margin of one face that a fillet node on its path holds.
@@ -760,6 +776,9 @@ def margin_taps(table: NodeTable, face: str) -> list[str]:
     """
     out: list[str] = []
     own = table.nodes[table.resolve(face)]
+    if own.kind in FILLET_KINDS:
+        read = [t for f in round_faces(table, own.path) for t in margin_taps(table, f)]
+        return list(dict.fromkeys(read))
     # a blend strip: its own condition reads its two children
     if own.kind in BLEND_KINDS:
         out += own.children
@@ -813,7 +832,8 @@ def node_margins(
     Union: mine - min(siblings). Intersection, difference: max(siblings) - mine, where a
     subtracted child's branch value is its negated tap. Blend: mine - other + radius (a child is
     the surface only where the other is at least radius above it). A blend strip (the face is the
-    blend node itself) first: |a - b| - radius, its two children. Fillet: see FilletMargins.
+    blend node itself) first: |a - b| - radius, its two children. Fillet: see FilletMargins. If the face is the
+    fillet node itself: one margin, the smallest of its round faces (it owns where any of them does).
 
     Coincident siblings (with points): at a union, intersection, difference or select node, a
     sibling that ties with the face's branch (|difference| < TIE) and has the same normal
@@ -834,6 +854,9 @@ def node_margins(
     out = []
     normals = None if points is None else _TapNormals(points, values)
     own = table.nodes[table.resolve(face)]
+    if own.kind in FILLET_KINDS:
+        parts = [margin(table, values, f, points) for f in round_faces(table, own.path)]
+        return [torch.stack(parts).amin(dim=0)]
     if own.kind in BLEND_KINDS:
         assert own.radius is not None, "a blend node records its radius"
         first, second = (values[c] for c in own.children)
