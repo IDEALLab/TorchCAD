@@ -139,7 +139,7 @@ programs fall back to eager until a rule is added.
 | `compute_volume`, `compute_surface_area`, `is_watertight` | no field calls: they measure the mesh they get. Without a mesh, `compute_volume` and `compute_surface_area` call `prog.mesh()` |
 | `prog.point_cloud(...)` with batch size B > 1 | eager (each design is queried at its own points) |
 | sparse-dmc mesh vertex gradients (params with `requires_grad`) with batch size B > 1 | eager (each design is queried at its own vertices). With octree: compiled |
-| `prog.mass_properties(...)` | eager (meshes each massive part in its local frame, not the bodies) |
+| `prog.mass_properties(...)` | eager (meshes each massive part in its local frame, not the bodies). With a given mesh: no field calls |
 | `prog.visualize(sdf_slice=...)` | eager |
 | `torchcad.measure` functions (`sdf_overlap_volume`, `min_clearance`, ...) | eager: they take `Shape`s, often at `[B, N, 3]` points |
 

@@ -69,13 +69,15 @@ shell itself.
 ## `prog.mass_properties()`
 
 ```python
-prog.mass_properties(shapes=None, resolution=None, mesher="sparse-dmc")
+prog.mass_properties(mesh_result=None, shapes=None, resolution=None, mesher="sparse-dmc")
 ```
 
+- `mesh_result`: the result of `prog.mesh()`, to measure the parts from the meshes of the output bodies. Default: each
+  part is meshed internally. See [Mass from a mesh](#mass-from-a-mesh).
 - `shapes`: names of the parts to report. Default: every massive part.
 - `resolution`: mesh resolution for the parts that need a mesh. Default: `bounds.resolution`. On thin parts the mass
-  converges with resolution, so use a higher `resolution` for thin walls.
-- `mesher`: `"sparse-dmc"` (default) or `"octree"`.
+  converges with resolution, so use a higher `resolution` for thin walls. Not with `mesh_result`.
+- `mesher`: `"sparse-dmc"` (default) or `"octree"`. Not with `mesh_result`.
 
 On the command line:
 
@@ -84,6 +86,33 @@ torchcad measure mass-properties part.yaml --resolution 128
 ```
 
 In the GUI, the **Measure** tab shows the total and one line per part.
+
+## Mass from a mesh
+
+`prog.mesh()` returns one mesh per output body. `mass_properties` can use these meshes when each massive part that
+needs a mesh is exactly one output body: `output:` names the part, or reaches it through `translate`, `rotate`, `scale`
+and `mirror` only.
+
+```yaml
+shapes:
+  arm: { type: box, size: [0.8, 0.1, 0.1], material: cfrp }
+  motor: { type: sphere, radius: 0.05, center: [0, 0, 0], density: 4000 }
+  mounted_motor: { type: translate, shape: motor, offset: [0.3, 0, 0.1] }
+output: [arm, mounted_motor]
+```
+
+```python
+meshes = prog.mesh()
+report = prog.mass_properties(meshes)  # no second mesh
+volumes = prog.compute_volume(meshes)
+```
+
+A `ValueError` is raised if a part is not exactly one body, for example two parts in one `union`. Call
+`mass_properties()` without a mesh for these programs. A part with `mass_properties:` and a `cg` needs no mesh, so it
+can be anywhere.
+
+`prog.mesh()` meshes only the bodies of `render:` by default. Use `prog.mesh(bodies="all")` if a massive part is not in
+`render:`.
 
 ## Rules
 
