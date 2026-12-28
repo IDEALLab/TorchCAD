@@ -245,6 +245,83 @@ def test_flush_end_of_three_coplanar_boxes():
     assert _mesh(shapes)[1] < 1e-7
 
 
+def _slots(count: int) -> dict:
+    """A block with slots of the same depth, one round edge in the first. Their floors are coplanar."""
+    names = [f"slot{i}" for i in range(count)]
+    slots = {
+        n: _box([0.2, 2.0, 1.1], [0.5 * i - 0.7, 0, 0.25]) for i, n in enumerate(names)
+    }
+    return {
+        "block": _box([2.0, 1.4, 1.1], [0, 0, 0]),
+        **slots,
+        "sharp": {"type": "difference", "shapes": ["block", *names]},
+        "part": _fillet("sharp", ["slot0/bottom", "slot0/right"], radius=0.06),
+    }
+
+
+def _fins(count: int) -> dict:
+    """A plate with fins of its width, one round foot at the first. All fronts and all backs are coplanar."""
+    names = [f"fin{i}" for i in range(count)]
+    fins = {
+        n: _box([0.2, 1.4, 0.8], [0.5 * i - 0.7, 0, 0.1]) for i, n in enumerate(names)
+    }
+    return {
+        "plate": _box([2.0, 1.4, 0.25], [0, 0, -0.375]),
+        **fins,
+        "sharp": {"type": "union", "shapes": ["plate", *names]},
+        "part": _fillet("sharp", ["plate/top", "fin0/right"], radius=0.06),
+    }
+
+
+@pytest.mark.parametrize(
+    "shapes, face",
+    [
+        (_slots(3), "slot{}/bottom"),
+        (_slots(4), "slot{}/bottom"),
+        (_fins(2), "fin{}/back"),
+        (_fins(3), "fin{}/back"),
+    ],
+)
+def test_coplanar_faces_keep_their_own_surface(shapes, face):
+    """Three or more coplanar faces grow over the surface of each other. Only the face that is there owns it."""
+    prog = _program(shapes)
+    faces = build_faces(prog, None)
+    names = [n for n in shapes if n.startswith(("slot", "fin"))]
+    centers = torch.tensor([shapes[n]["center"] for n in names], dtype=torch.float64)
+    is_floor = face.endswith("bottom")
+    points = centers + torch.tensor([0, 0.2, -0.55] if is_floor else [0, 0.7, 0.2])
+    design = torch.zeros(len(points), dtype=torch.long)
+    values = tap_values(prog, faces, points, design)
+    owns = margins(prog, faces, points, values, design) < 0
+    owner = [[faces.display[i] for i in at.nonzero()[:, 0].tolist()] for at in owns.T]
+    assert owner == [["sharp/" + face.format(i)] for i in range(len(names))]
+
+    result = prog.feature_mesh(resolution=48)  # at 32 a cell is larger than the radius
+    assert_consistent(result)  # closed and manifold
+    points = result.vertices[0]
+    assert prog.get_shape()(points)[0].abs().max() < 1e-7
+    corners = points[result.faces[0]]
+    a, b, c = corners.unbind(dim=1)
+    normal = torch.linalg.cross(b - a, c - a)
+    middle = corners.mean(dim=1).requires_grad_()
+    (gradient,) = torch.autograd.grad(prog.get_shape()(middle).sum(), middle)
+    assert ((normal * gradient).sum(dim=1) > -1e-9).all()  # no folds
+
+
+def test_coplanar_faces_do_not_own_the_start_of_the_round_edge():
+    """Next to its tangent seam (x = -0.66) the round edge lies in the plane of the floors, up to TIE."""
+    prog = _program(_slots(3))
+    faces = build_faces(prog, None)
+    x = torch.tensor([1e-4, 5e-4, 1e-3], dtype=torch.float64)
+    z = -0.24 - (0.06**2 - x**2).sqrt()
+    points = torch.stack([x - 0.66, torch.zeros(3), z], dim=1)
+    design = torch.zeros(3, dtype=torch.long)
+    values = tap_values(prog, faces, points, design)
+    owns = margins(prog, faces, points, values, design) < 0
+    ball = faces.display.index("body[slot0/bottom,slot0/right]")
+    assert owns[ball].all() and owns.sum() == 3
+
+
 def test_edge_that_does_not_exist_gives_an_empty_face():
     result, _ = _mesh(SCENES["sunk boss"])
     labels = result.labels[0]

@@ -33,6 +33,8 @@ flat end, up to a margin of 0. There only the row of one against the other count
 the part closer to its own shape (`flush_ends`). So the row that gives their seam on the sharp shape gives it on the end
 too: where both shapes are equally far away. That line runs through the center of the ball and crosses the round edge at
 a right angle (`flush_corner`). To go on straight instead, the seam would have to run into the round edge tangentially.
+With three or more coincident faces, two of them can also grow over the surface of another one, or over the start of the
+round edge. These have an owner already, and it stays the only one.
 """
 
 from dataclasses import dataclass
@@ -638,8 +640,9 @@ def flush_ends(
     grown: Tensor,
     gap: Tensor,
 ) -> Tensor:
-    """The margins with one owner on the flat end of a round edge that coincident faces close: there only their rows
-    against each other count, without the relief (see the module docstring).
+    """The margins with one owner on the flat end of a round edge that coincident faces close: there only the rows of a
+    grown face against the coincident faces count, without the relief (see the module docstring). Where a face is the
+    surface already, nothing changes.
 
     Args:
         prog: The program.
@@ -654,11 +657,17 @@ def flush_ends(
     Returns:
         (count, N) margins.
     """
-    point = (grown.sum(dim=0) > 1).nonzero()[:, 0]
+    # a fillet node and the profiles of a loft side own nothing, a split blend does (its sub-faces)
+    split = {blend for blend, _, _ in faces.subs}
+    present = margin < TIE
+    present[[face for face in faces.blends if face not in split]] = False
+    owned = (present & (margin < -TIE)).any(dim=0)
+    point = ((grown.sum(dim=0) > 1) & ~owned).nonzero()[:, 0]
     if len(point) == 0:
         return margin
-    at = grown[:, point].T
-    entry, face_a, face_b = (at[:, :, None] & at[:, None, :]).nonzero(as_tuple=True)
+    # also against a face that is there without growing: at its edges its margin is about 0, so it is not `owned`
+    pairs = grown[:, point].T[:, :, None] & present[:, point].T[:, None, :]
+    entry, face_a, face_b = pairs.nonzero(as_tuple=True)
     point = point[entry]
     sign = faces.sign[face_a] * faces.sign[face_b]
     apart = (values[face_a, point] - sign * values[face_b, point]).abs()
