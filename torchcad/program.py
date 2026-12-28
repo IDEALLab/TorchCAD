@@ -2568,8 +2568,26 @@ class CADProgram:
 
         return plotter
 
+    def _mesh_for_measure(self, caller: str) -> MeshResult | dict[str, MeshResult]:
+        """Run mesh() with its defaults for a measure that got no mesh, and warn about it.
+
+        Args:
+            caller: Name of the public method that got no mesh, for the warning text.
+
+        Returns:
+            The result of mesh().
+        """
+        warnings.warn(
+            f"{caller}() got no mesh and runs prog.mesh() with its default settings. "
+            f"To choose the settings or to use one mesh for several measures, call "
+            f"prog.mesh() and pass the result.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return self.mesh()
+
     def compute_volume(
-        self, mesh_result: MeshResult | dict[str, MeshResult]
+        self, mesh_result: MeshResult | dict[str, MeshResult] | None = None
     ) -> Tensor | dict[str, Tensor]:
         """
         Compute volume from surface mesh using divergence theorem.
@@ -2585,6 +2603,7 @@ class CADProgram:
                 - Dict[str, MeshResult] (multi-body, no batch)
                 - List[MeshResult] (single body, batched)
                 - List[Dict[str, MeshResult]] (multi-body, batched)
+                - None (default): runs mesh() with its default settings and warns.
 
         Returns:
             - Single body, no batch: Tensor (scalar)
@@ -2603,6 +2622,9 @@ class CADProgram:
             >>> volume = prog.compute_volume(mesh)
             >>> print(volume)  # tensor(33.5103) for r=2 sphere
 
+            >>> # No mesh: meshes internally and warns
+            >>> volume = prog.compute_volume()
+
             >>> # Multi-body
             >>> prog = CADProgram.load_from_yaml("assembly.yaml")
             >>> meshes = prog.mesh()
@@ -2615,6 +2637,9 @@ class CADProgram:
             >>> volumes = prog_batch.compute_volume(meshes)
             >>> print(volumes.shape)  # torch.Size([10])
         """
+        if mesh_result is None:
+            mesh_result = self._mesh_for_measure("compute_volume")
+
         # Validate shape is 3D (check self._shape or self._shapes)
         if not self.is_multi_body:
             if self._shape is None:
@@ -2678,7 +2703,10 @@ class CADProgram:
 
     def compute_surface_area(
         self,
-        mesh_result: MeshResult | dict[str, MeshResult] | list[MeshResult],
+        mesh_result: MeshResult
+        | dict[str, MeshResult]
+        | list[MeshResult]
+        | None = None,
         return_flux: bool = False,
     ) -> (
         Tensor
@@ -2700,6 +2728,7 @@ class CADProgram:
                 - Dict[str, MeshResult] (multi-body, no batch)
                 - List[MeshResult] (single body, batched)
                 - List[Dict[str, MeshResult]] (multi-body, batched)
+                - None (default): runs mesh() with its default settings and warns.
             return_flux: If True, also return normal flux loss (default: False)
 
         Returns:
@@ -2734,6 +2763,9 @@ class CADProgram:
             >>> areas = prog_batch.compute_surface_area(meshes)
             >>> print(areas.shape)  # torch.Size([10])
         """
+        if mesh_result is None:
+            mesh_result = self._mesh_for_measure("compute_surface_area")
+
         # Validate shape is 3D
         if not self.is_multi_body:
             if self._shape is None:
@@ -3000,6 +3032,7 @@ class CADProgram:
 
     def mass_properties(
         self,
+        mesh_result: MeshResult | dict[str, MeshResult] | None = None,
         shapes: list[str] | None = None,
         resolution: int | None = None,
         mesher: Backend | None = None,
@@ -3025,12 +3058,19 @@ class CADProgram:
         rather than silently omitting them.
 
         Args:
+            mesh_result: Result of ``mesh()``, to measure the parts from the
+                meshes of the output bodies instead of meshing each part.
+                Each part that needs a mesh must then be exactly one output
+                body: ``output:`` names the part, or reaches it through
+                translate/rotate/scale/mirror only. ``None`` (default)
+                meshes each part internally.
             shapes: Part (declaring node) names to report on. ``None``
                 (default) reports on every massive part in the program.
             resolution: Mesh grid resolution for parts that need meshing.
                 Defaults to the program's ``bounds.resolution`` (same
-                fallback as ``mesh()``).
-            mesher: 'sparse-dmc' (default) or 'octree'.
+                fallback as ``mesh()``). Not with ``mesh_result``.
+            mesher: 'sparse-dmc' (default) or 'octree'. Not with
+                ``mesh_result``.
 
         Returns:
             A ``MassReport`` with per-part and total ``Moments`` (world
@@ -3049,8 +3089,16 @@ class CADProgram:
                 or if an imported sub-program itself imports a file
                 declaring massive parts (nested import, unsupported in v1);
                 or if an imported sub-program's batch_size/device diverges
-                from the parent's.
+                from the parent's; or if ``mesh_result`` is given together
+                with ``resolution``/``mesher``, or a part that needs a mesh
+                is not exactly one output body of ``mesh_result``.
         """
+        if mesh_result is not None and (resolution is not None or mesher is not None):
+            raise ValueError(
+                "mass_properties(): resolution and mesher set the internal "
+                "mesh, so they have no effect on a given mesh_result. Give "
+                "either mesh_result or resolution/mesher."
+            )
         mesher = "sparse-dmc" if mesher is None else mesher
         densities = dict(self.shape_densities)
         overrides = dict(self.mass_property_overrides)
@@ -3196,14 +3244,22 @@ class CADProgram:
             for name in need_mesh_names
             if "." not in name
         }
-        local_moments = self._local_part_moments_for(
-            need_mesh_names,
-            shapes_config,
-            resolution,
-            mesher,
-            warnings_list,
-            mesh_datums,
-        )
+        if mesh_result is not None:
+            local_moments = self._part_moments_from_body_meshes(
+                need_mesh_names,
+                mesh_result,
+                {name: matches_by_name[name][0] for name in need_mesh_names},
+                warnings_list,
+            )
+        else:
+            local_moments = self._local_part_moments_for(
+                need_mesh_names,
+                shapes_config,
+                resolution,
+                mesher,
+                warnings_list,
+                mesh_datums,
+            )
 
         part_moments: dict[str, Moments] = {}
         for name in part_names:
@@ -3249,6 +3305,146 @@ class CADProgram:
         assert total is not None  # part_names is non-empty (validated above)
 
         return MassReport(parts=part_moments, total=total, warnings=warnings_list)
+
+    def _bodies_by_part(self) -> dict[str, str | None]:
+        """Map each shape node that is exactly one output body to that body.
+
+        A node is exactly a body when ``output:`` names it, or reaches it
+        through translate/rotate/scale/mirror only. These ops move the solid
+        and do not change it.
+
+        Returns:
+            Node name -> body name (the key of the ``mesh()`` result). The
+            body name is None in a single-body program.
+        """
+        output = self.config.get("output")
+        if isinstance(output, dict):
+            refs = output
+        elif isinstance(output, list):
+            refs = {name: name for name in output}
+        else:
+            refs = {None: output}
+
+        shapes_config = self.config.get("shapes", {})
+        bodies: dict[str, str | None] = {}
+        for body, node in refs.items():
+            while isinstance(node, str):
+                bodies[node] = body
+                shape_def = shapes_config.get(node)
+                if not isinstance(shape_def, dict):
+                    break
+                if shape_def.get("type") not in (
+                    "translate",
+                    "rotate",
+                    "scale",
+                    "mirror",
+                ):
+                    break
+                node = shape_def.get("shape")
+        return bodies
+
+    def _part_moments_from_body_meshes(
+        self,
+        names: list[str],
+        mesh_result: MeshResult | dict[str, MeshResult],
+        datums: "dict[str, MassDatum]",
+        warnings_list: list[str],
+    ) -> dict[str, Moments]:
+        """Get each part's LOCAL-frame geometric ``Moments`` from the mesh of its output body.
+
+        The body mesh is in the world frame. Its vertices are moved back to
+        the part's local frame through the inverse of the part's pose, so
+        that the result is the same as that of ``_local_part_moments_for``.
+
+        Args:
+            names: Part names that need a mesh.
+            mesh_result: Result of ``mesh()``.
+            datums: Part name -> its ``MassDatum`` (gives the pose).
+            warnings_list: Appended to in place for non-watertight meshes.
+
+        Returns:
+            Map of part name -> LOCAL-frame ``Moments``.
+
+        Raises:
+            ValueError: A part is not exactly one output body, its body is
+                not in ``mesh_result``, or the mesh of the body has no
+                faces, another batch size, no triangles, or is inside out.
+        """
+        bodies = self._bodies_by_part()
+        result: dict[str, Moments] = {}
+        for name in names:
+            if name not in bodies:
+                raise ValueError(
+                    f"mass_properties(): part '{name}' is not exactly one "
+                    "output body, so a mesh of the bodies cannot give its "
+                    "mass. A part is one body when `output:` names it, or "
+                    "reaches it through translate/rotate/scale/mirror only. "
+                    "Call mass_properties() without a mesh: it then meshes "
+                    "each part itself."
+                )
+            body = bodies[name]
+            if not isinstance(mesh_result, dict):
+                mesh = mesh_result
+            elif body in mesh_result:
+                mesh = mesh_result[body]
+            else:
+                raise ValueError(
+                    f"mass_properties(): part '{name}' is the output body "
+                    f"'{body}', but the given meshes are of "
+                    f"{sorted(mesh_result)}. Pass the result of "
+                    "prog.mesh(bodies='all')."
+                )
+            if body is not None and not isinstance(mesh_result, dict):
+                raise ValueError(
+                    "mass_properties(): this program has several output "
+                    "bodies, but mesh_result is one MeshResult. Pass the "
+                    "dict that prog.mesh() returns."
+                )
+            if mesh.faces is None:
+                raise ValueError(
+                    f"mass_properties(): the mesh of part '{name}' has no "
+                    "faces. Pass a surface mesh from prog.mesh()."
+                )
+            if mesh.batch_size != self.batch_size:
+                raise ValueError(
+                    f"mass_properties(): the mesh of part '{name}' has batch "
+                    f"size {mesh.batch_size}, the program has "
+                    f"{self.batch_size}. Mesh this program with prog.mesh()."
+                )
+
+            A, t = datums[name].resolve(self.batch_size, self._build_device())
+            local_meshes = []
+            for b in range(mesh.batch_size):
+                vertices, faces = mesh.vertices[b], mesh.faces[b]
+                if vertices.shape[0] == 0 or faces.shape[0] == 0:
+                    raise ValueError(
+                        f"mass_properties(): the mesh of part '{name}' is "
+                        "empty. Check that the part lies inside the bounds."
+                    )
+                A_b = A[b].to(vertices)
+                t_b = t[b].to(vertices)
+                # world = A @ local + t, so local = A^-1 @ (world - t)
+                local_vertices = torch.linalg.solve(A_b, (vertices - t_b).T).T
+                if torch.linalg.det(A_b) < 0:
+                    # a mirror turns the triangles inside out
+                    faces = faces.flip(1)
+                local_meshes.append((local_vertices, faces))
+
+            moments = mesh_moments_list(local_meshes, frame="local")
+            if (moments.V <= 0).any():
+                raise ValueError(
+                    f"mass_properties(): the mesh of part '{name}' has a "
+                    f"non-positive volume ({moments.V.tolist()}), so its "
+                    "triangles point inward. Pass a mesh from prog.mesh()."
+                )
+            if not all(_is_watertight(f) for f in mesh.faces):
+                warnings_list.append(
+                    f"Part '{name}': mesh is not watertight; moments may be "
+                    "inaccurate (signed-tet decomposition degrades "
+                    "gracefully but is not exact for an open mesh)."
+                )
+            result[name] = moments
+        return result
 
     def _local_part_moments_for(
         self,
