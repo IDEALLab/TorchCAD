@@ -327,7 +327,7 @@ def jacobian(
 def with_seams(
     faces: Faces, which: Tensor, design: Tensor
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
-    """The equations of `which` (faces.equations) and, in 3 more slots, the seam row of every margin row that
+    """The equations of `which` (faces.equations) and, in 3 more slots, the seam row of every equation that
     has a different one.
 
     Args:
@@ -339,7 +339,7 @@ def with_seams(
         Coefficients (N, 6, len(names)), constants (N, 6), margin-row flags (N, 3), used slots (N, 6).
     """
     coeff, const, is_row, seam = equations(faces, which, design)
-    has_seam = is_row & (seam != coeff).any(dim=-1)
+    has_seam = (seam != coeff).any(dim=-1)
     used = torch.cat([which >= 0, has_seam], dim=1)
     return (
         torch.cat([coeff, seam], dim=1),
@@ -349,18 +349,23 @@ def with_seams(
     )
 
 
-def pick_seams(F: Tensor, J: Tensor, used: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+def pick_seams(
+    F: Tensor, J: Tensor, is_row: Tensor, used: Tensor
+) -> tuple[Tensor, Tensor, Tensor]:
     """Per point the 3 equations from the 6 slots of `with_seams`: a margin row whose gradient is flat (below
     FLAT, coplanar faces) and that has a seam row gives way to it. At a corner whose rows are then still
     degenerate (rank below RANK: where a coplanar seam meets a crease, the base face's row against one of the
     coplanar faces repeats its row against the other) every row that has a seam row takes it, if that is
-    better conditioned. A seam row below TIE counts as zero, as the tie rule of the labels does: coplanar faces
-    that differ by round-off (float32 constants) leave a tiny value with a tiny gradient there, and a Newton step
-    on it would jump.
+    better conditioned. The second of two coincident faces (f = 0) has a seam row at a corner with a round edge
+    (faces.flush_corner), taken only where it does coincide with the base face.
+
+    A seam row below TIE counts as zero, as the tie rule of the labels does: coplanar faces that differ by round-off
+    (float32 constants) leave a tiny value with a tiny gradient there, and a Newton step on it would jump.
 
     Args:
         F: (N, 6).
         J: (N, 6, 3).
+        is_row: Which of the first 3 slots are margin rows (N, 3).
         used: The used slots (N, 6).
 
     Returns:
@@ -371,6 +376,10 @@ def pick_seams(F: Tensor, J: Tensor, used: Tensor) -> tuple[Tensor, Tensor, Tens
     flat = seam & (J[:, :3].norm(dim=-1) < FLAT)
     F_out = torch.where(flat, F_seam, F[:, :3])
     J_out = torch.where(flat[..., None], J[:, 3:], J[:, :3])
+    # a subtracted face has the other sign
+    along = (J[:, :3] * J[:, :1]).sum(dim=-1).sign()
+    coincident = (F[:, :3] - along * F[:, :1]).abs() < TIE
+    seam = seam & (is_row | coincident)
     J_seam = torch.where(seam[..., None], J[:, 3:], J_out)
     before, after = rank_ratio(J_out), rank_ratio(J_seam)
     corner = used[:, :3].all(dim=1) & seam.any(dim=1)
@@ -442,7 +451,7 @@ def solve(
             const[rows],
             design,
         )
-        F, J, took = pick_seams(F, J, used)
+        F, J, took = pick_seams(F, J, is_row, used)
         # a seam row is one-sided (zero on the overlap): a scaled step could jump into the overlap and stop there
         scaled = torch.where(is_row & ~took, multiplicity[:, None] * F, F)
         rhs = torch.stack(
@@ -572,7 +581,7 @@ def solve_points(
             start.new_zeros(0, 2, 3),
         )
     x = solve(prog, faces, which, start, design) if solved is None else solved
-    coeff, const, _, with_seam = with_seams(faces, which, design)
+    coeff, const, is_row, with_seam = with_seams(faces, which, design)
     crease_a, crease_b = crease_faces(faces, which)
     plain = torch.stack(
         [which[:, 0], which[:, 1], crease_a, crease_b], 1
@@ -608,7 +617,7 @@ def solve_points(
     else:
         values = values[:, slot == 0]  # slot 0 is used for every point
     normal, crease = J[:, 6:8], J[:, 8:]
-    F, J, _ = pick_seams(F[:, :6], J[:, :6], with_seam)
+    F, J, _ = pick_seams(F[:, :6], J[:, :6], is_row, with_seam)
     used = which >= 0
     face_margins = margins(prog, faces, x, values, design).T.gather(
         1, which.clamp(min=0)

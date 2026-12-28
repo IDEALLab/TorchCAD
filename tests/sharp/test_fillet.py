@@ -7,9 +7,11 @@ from torch import Tensor
 from tests.core.test_fillet_faces import CUBE, PLATE, SCENES, _box, _fillet
 from torchcad.program import CADProgram
 from torchcad.sharp import faces as sharp_faces
+from torchcad.sharp.extract import OWNS
 from torchcad.sharp.faces import (
     build_faces,
     combo_equations,
+    margins,
     recorded_taps,
     tap_rows,
     tap_values,
@@ -162,6 +164,82 @@ def test_inside_edge_ends_flush_with_the_faces_next_to_it():
     assert not curves[frozenset((ball, "sharp/post/front"))]
     assert not curves[frozenset((ball, "sharp/post/back"))]
     assert curves[frozenset((ball, "sharp/post/right"))]
+
+
+def _lap(first: str, second: str) -> dict:
+    """A wall that reaches into a plate of the same width. Their fronts and backs are coplanar, and the round inside
+    edge (its seams at x = -0.25 and z = 0.15) ends flat in these two planes."""
+    return {
+        "plate": _box([1.6, 1.4, 0.4], [0, 0, -0.2]),
+        "wall": _box([0.4, 1.4, 1.1], [-0.6, 0, 0.35]),
+        "sharp": {"type": "union", "shapes": [first, second]},
+        "part": _fillet("sharp", ["plate/top", "wall/right"]),
+    }
+
+
+ORDERS = [("plate", "wall"), ("wall", "plate")]
+# the corner on the arc: the seam of the two backs runs up from (-0.4, 0) at 45 degrees, to the middle of the arc
+ARC_MIDDLE = 0.15 * (1 - 0.5**0.5)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+@pytest.mark.parametrize("y", [-0.7, 0.7])
+def test_flush_end_has_one_owner(order, y):
+    """Both coplanar faces close the end of the round edge. Each owns the half next to its own box."""
+    prog = _program(_lap(*order))
+    faces = build_faces(prog, None)
+    u, v = torch.rand(2, 4000, dtype=torch.float64) * 0.146 + 2e-3
+    outside_ball = (u - 0.15) ** 2 + (v - 0.15) ** 2 > 0.152**2
+    keep = outside_ball & ((u - v).abs() > 1e-4)
+    u, v = u[keep], v[keep]
+    points = torch.stack([u - 0.4, torch.full_like(u, y), v], dim=1)
+    design = torch.zeros(len(u), dtype=torch.long)
+    values = tap_values(prog, faces, points, design)
+    owns = margins(prog, faces, points, values, design) <= OWNS
+    side = "back" if y > 0 else "front"
+    plate, wall = (faces.display.index(f"sharp/{n}/{side}") for n in ("plate", "wall"))
+    assert len(u) > 500 and (owns.sum(dim=0) == 1).all()
+    assert torch.equal(owns[plate], v < u) and torch.equal(owns[wall], v > u)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_flush_end_mesh(order):
+    result, error = _mesh(_lap(*order))
+    labels, points = result.labels[0], result.vertices[0]
+    names = labels.face_names
+    assert error < 1e-7  # no fin: every node lies on the surface
+    pairs = [set(pair) for pair in labels.curve_faces.tolist()]
+    for side, y in (("back", 0.7), ("front", -0.7)):
+        k = pairs.index({names.index(f"sharp/{name}/{side}") for name in order})
+        seam = points[labels.seg[labels.curve_offsets[k] : labels.curve_offsets[k + 1]]]
+        assert (seam[..., 1] - y).abs().max() < 1e-7
+        x, z = seam[..., 0].reshape(-1) + 0.4, seam[..., 2].reshape(-1)
+        end = x > 1e-6
+        assert end.any() and (x - z)[end].abs().max() < 1e-7
+        assert abs(x.max().item() - ARC_MIDDLE) < 1e-7
+        # no folds: the triangles of the two faces look along y
+        for name in order:
+            a, b, c = points[
+                labels.tri[labels.tri_face == names.index(f"sharp/{name}/{side}")]
+            ].unbind(dim=1)
+            area = torch.linalg.cross(b - a, c - a)[:, 1] * (1 if y > 0 else -1) / 2
+            assert area.min() > -1e-9
+
+
+def test_flush_end_of_three_coplanar_boxes():
+    """A third coplanar box far from the round edge closes its end too, but owns none of it."""
+    shapes = _lap("plate", "wall")
+    shapes["rib"] = _box([0.3, 1.4, 0.8], [0.5, 0, 0.0])
+    shapes["sharp"]["shapes"].append("rib")
+    prog = _program(shapes)
+    faces = build_faces(prog, None)
+    points = torch.tensor([[-0.38, 0.7, 0.01], [-0.39, 0.7, 0.02]]).double()
+    design = torch.zeros(2, dtype=torch.long)
+    values = tap_values(prog, faces, points, design)
+    owns = margins(prog, faces, points, values, design) <= OWNS
+    owner = [[faces.display[i] for i in at.nonzero()[:, 0].tolist()] for at in owns.T]
+    assert owner == [["sharp/plate/back"], ["sharp/wall/back"]]
+    assert _mesh(shapes)[1] < 1e-7
 
 
 def test_edge_that_does_not_exist_gives_an_empty_face():

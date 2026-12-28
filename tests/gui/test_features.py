@@ -16,7 +16,9 @@ from torchcad.gui.mesher import (
     MeshRequest,
     MeshResultMsg,
     _process_request_in_child,
+    face_kinds,
 )
+from torchcad.program import CADProgram
 
 BOX_YAML = """\
 bounds:
@@ -92,6 +94,27 @@ def test_child_feature_pass_sends_labels(box_result: MeshResultMsg) -> None:
         len(labels.corners) == 16
     )  # 8 of the block + 8 of the notch the cut makes in its edge
     assert np.unique(np.asarray(faces)).size == len(verts)  # no unused nodes
+
+
+def test_kind_of_a_round_edge_is_fillet() -> None:
+    config = {
+        "bounds": {**{axis: [-1, 1] for axis in "xyz"}, "batch_size": 1},
+        "shapes": {
+            "block": {"type": "box", "size": [1, 1, 1], "center": [0, 0, 0]},
+            "part": {
+                "type": "fillet",
+                "shape": "block",
+                "edges": [["top", "right"]],
+                "radius": 0.1,
+            },
+        },
+        "output": "part",
+    }
+    config["bounds"]["resolution"] = 32
+    names = ["block/top", "part|top|right", "part|right|top", "ball|a|b"]
+    kinds = face_kinds(CADProgram(config, {}), None, names, "cpu")
+    assert kinds[0] == "flat" and sorted(kinds[1:3]) == ["blend sub-face", "fillet"]
+    assert kinds[3] == "blend sub-face"
 
 
 def test_describe_and_yaml_lines(box_result: MeshResultMsg) -> None:

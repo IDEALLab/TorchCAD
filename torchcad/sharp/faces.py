@@ -27,6 +27,12 @@ edge's side tap instead (Faces.seams), which crosses the face at a right angle.
 Coincident siblings: a sibling that ties with the face's branch (|difference| < TIE) and has the same normal
 (1 - n . n' < SAME_NORMAL) is the same surface and does not count (its row is moved FAR out of the way). The same
 rule as `taps.margin` with points (taps.node_margins).
+
+Flush ends: a round edge can end on two coincident faces (the backs of a plate and a wall). Both then grow over its
+flat end, up to a margin of 0. There only the row of one against the other counts, without its relief: each face owns
+the part closer to its own shape (`flush_ends`). So the row that gives their seam on the sharp shape gives it on the end
+too: where both shapes are equally far away. That line runs through the center of the ball and crosses the round edge at
+a right angle (`flush_corner`). To go on straight instead, the seam would have to run into the round edge tangentially.
 """
 
 from dataclasses import dataclass
@@ -579,6 +585,95 @@ def tap_rows(
     return values, picked.detach(), gradient
 
 
+def same_surface(
+    prog: CADProgram,
+    faces: Faces,
+    points: Tensor,
+    design: Tensor,
+    tap_a: Tensor,
+    tap_b: Tensor,
+    sign: Tensor,
+    point: Tensor,
+) -> Tensor:
+    """Whether two taps have the same normal (see SAME_NORMAL), one field call.
+
+    Args:
+        prog: The program.
+        faces: The face table.
+        points: (N, 3).
+        design: Design per point (N,).
+        tap_a: First tap of each entry (M,), index into faces.names.
+        tap_b: Second tap (M,).
+        sign: The product of their signs (M,).
+        point: The entry's point (M,), index into points.
+
+    Returns:
+        (M,) bool.
+    """
+    n_points = len(points)
+    key, inverse = torch.unique(
+        torch.cat([tap_a, tap_b]) * n_points + torch.cat([point, point]),
+        return_inverse=True,
+    )
+    coeff = torch.nn.functional.one_hot(key // n_points, len(faces.names)).to(
+        points.dtype
+    )
+    at = key % n_points
+    _, _, gradient = tap_rows(
+        prog, faces, points[at], coeff, coeff.new_zeros(len(key)), design[at]
+    )
+    # + NORMAL_EPS: a vanishing tap gradient gives a zero normal, which never counts as the same surface
+    normal = gradient / (gradient.norm(dim=-1, keepdim=True) + NORMAL_EPS)
+    normal_a, normal_b = normal[inverse].chunk(2)
+    return 1 - sign * (normal_a * normal_b).sum(-1) < SAME_NORMAL
+
+
+def flush_ends(
+    prog: CADProgram,
+    faces: Faces,
+    points: Tensor,
+    values: Tensor,
+    design: Tensor,
+    margin: Tensor,
+    grown: Tensor,
+    gap: Tensor,
+) -> Tensor:
+    """The margins with one owner on the flat end of a round edge that coincident faces close: there only their rows
+    against each other count, without the relief (see the module docstring).
+
+    Args:
+        prog: The program.
+        faces: The face table.
+        points: (N, 3).
+        values: Tap values at points (len(names), N).
+        design: Design per point (N,).
+        margin: Margins (count, N).
+        grown: Whether a face has a margin of 0 only because it grows over the end (count, N) bool.
+        gap: The rows without their relief (R, N).
+
+    Returns:
+        (count, N) margins.
+    """
+    point = (grown.sum(dim=0) > 1).nonzero()[:, 0]
+    if len(point) == 0:
+        return margin
+    at = grown[:, point].T
+    entry, face_a, face_b = (at[:, :, None] & at[:, None, :]).nonzero(as_tuple=True)
+    point = point[entry]
+    sign = faces.sign[face_a] * faces.sign[face_b]
+    apart = (values[face_a, point] - sign * values[face_b, point]).abs()
+    same = (face_a != face_b) & (apart < TIE)
+    same &= same_surface(prog, faces, points, design, face_a, face_b, sign, point)
+    face_a, face_b, point = face_a[same], face_b[same], point[same]
+    against = torch.full_like(margin, -torch.inf)
+    for a, b in torch.unique(torch.stack([face_a, face_b], 1), dim=0).tolist():
+        row = _row_of(faces, a, b)
+        at = point[(face_a == a) & (face_b == b)]
+        if row >= 0 and faces.relief[row] >= 0:
+            against[a, at] = torch.maximum(against[a, at], gap[row, at])
+    return torch.where(against > -torch.inf, against, margin)
+
+
 def margins(
     prog: CADProgram, faces: Faces, points: Tensor, values: Tensor, design: Tensor
 ) -> Tensor:
@@ -603,28 +698,18 @@ def margins(
     tie = ((mine - other).abs() < TIE) & (faces.other_sign != 0)[:, None]
     row, point = tie.nonzero(as_tuple=True)
     if len(row):
-        tap = torch.cat([faces.mine[row], faces.other[row]])
-        key, inverse = torch.unique(
-            tap * n_points + torch.cat([point, point]), return_inverse=True
-        )
-        coeff = torch.nn.functional.one_hot(key // n_points, len(faces.names)).to(
-            points.dtype
-        )
-        at = key % n_points
-        _, _, gradient = tap_rows(
-            prog, faces, points[at], coeff, coeff.new_zeros(len(key)), design[at]
-        )
-        # + NORMAL_EPS: a vanishing tap gradient gives a zero normal, which never counts as the same surface
-        normal = gradient / (gradient.norm(dim=-1, keepdim=True) + NORMAL_EPS)
-        n_mine, n_other = normal[inverse].chunk(2)
         signs = faces.mine_sign[row] * faces.other_sign[row]
-        same = 1 - signs * (n_mine * n_other).sum(-1) < SAME_NORMAL
+        same = same_surface(
+            prog, faces, points, design, faces.mine[row], faces.other[row], signs, point
+        )
         gap[row[same], point[same]] = -FAR
-    if bool((faces.relief >= 0).any()):
+    sharp = gap
+    grows = bool((faces.relief >= 0).any())
+    if grows:
         relief = values[faces.relief.clamp(min=0)]
         gap = torch.where(faces.relief[:, None] >= 0, torch.minimum(gap, relief), gap)
 
-    def amax(rows: Tensor) -> Tensor:
+    def amax(rows: Tensor, gap: Tensor) -> Tensor:
         out = torch.full(
             (faces.count, n_points),
             -torch.inf,
@@ -636,10 +721,13 @@ def margins(
         )
 
     every = torch.ones_like(faces.inner)
-    out = amax(every)
+    out = amax(every, gap)
+    if grows:
+        grown = (out.abs() < TIE) & (amax(every, sharp) > TIE)
+        out = flush_ends(prog, faces, points, values, design, out, grown, sharp)
     if not faces.blends:
         return out
-    inner = amax(faces.inner)
+    inner = amax(faces.inner, gap)
     sub_face = (faces.sub[:, 0] >= 0).nonzero()[:, 0]
     blend, face_a, face_b = faces.sub[sub_face].T
     out[sub_face] = torch.maximum(
@@ -711,6 +799,8 @@ def combo_equations(
 
     With a tangent seam between two of the faces (Faces.seams): see seam_equations.
 
+    Without substitute, two coincident faces and the round edge that ends on them: see flush_corner.
+
     Args:
         faces: The face table.
         combo: Two or three face indices.
@@ -748,7 +838,32 @@ def combo_equations(
         for base in combo:
             if (out := with_base(base, distinct)) is not None:
                 return out
-    return [face(f) for f in combo]
+    corner = None
+    if len(combo) == 3 and not substitute:
+        corner = flush_corner(faces, combo)
+    return corner or [face(f) for f in combo]
+
+
+def flush_corner(faces: Faces, combo: list[int]) -> list[Equation] | None:
+    """The corner of two coincident faces and the round edge that ends on them (see the module docstring). f = 0 of the
+    three has only rank 2, so the row of one face against the other replaces f = 0 of the other.
+
+    Args:
+        faces: The face table.
+        combo: Three faces that no face has two rows against.
+
+    Returns:
+        {f_a = 0, the row of a against b on their branches = 0, f_round = 0}, None for other faces.
+    """
+    round_faces = {ball for _, ball in faces.seams}
+    for ball in round_faces.intersection(combo):
+        a, b = [f for f in combo if f != ball]
+        r = pair_row(faces, a, b)
+        if r >= 0 and faces.relief[r] >= 0:
+            _, mine, mine_sign, other, other_sign = faces.rows[r]
+            between = {mine: mine_sign, other: -other_sign}
+            return [({a: 1.0}, -1), (between, r), ({ball: 1.0}, -1)]
+    return None
 
 
 def seam_equations(faces: Faces, combo: list[int]) -> list[Equation]:
