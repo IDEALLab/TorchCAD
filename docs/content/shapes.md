@@ -596,8 +596,12 @@ volume = prog.compute_volume(mesh)
 watertight = prog.is_watertight(mesh)  # bool per design
 ```
 
-Area and volume are differentiable. A program with several bodies returns a dict from body name to value. For mass,
-center of gravity and inertia, use [`prog.mass_properties()`](mass_properties.md).
+Area and volume are differentiable. A program with several bodies returns a dict from body name to value.
+
+The mesh is optional. Without it, `compute_volume()` and `compute_surface_area()` call `prog.mesh()` with its default
+settings and print a warning. Pass a mesh to choose the mesh settings or to use one mesh for several measures.
+
+For mass, center of gravity and inertia, use [`prog.mass_properties()`](mass_properties.md).
 
 ## Interference and Overlap
 

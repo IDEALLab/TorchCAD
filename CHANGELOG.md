@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `CADProgram.compute_volume` and `CADProgram.compute_surface_area` take the mesh as an optional argument. Without a
+  mesh, they call `prog.mesh()` with its default settings and print a warning.
+
 ### Fixed
 
 - The `aero` extra requires `neuralfoil<0.4`. NeuralFoil 0.4 has a new model that the torch port does not read yet.

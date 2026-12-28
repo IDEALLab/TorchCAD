@@ -112,7 +112,8 @@ mesh.vertices[3]  # [V_3, 3], the vertices of design 3
 | `compute_surface_area(mesh, return_flux=True)` | `([B], [B])` | two dicts |
 | `is_watertight(mesh)` | `bool`, or a list of B `bool` | dict |
 
-With one design, `compute_volume` and `compute_surface_area` return a scalar tensor.
+With one design, `compute_volume` and `compute_surface_area` return a scalar tensor. Without a mesh, both call
+`prog.mesh()` with its default settings and print a warning.
 
 `return_flux=True` also returns the length of the area vector sum. It is zero for a closed mesh and differentiable,
 unlike `is_watertight`:
