@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `CADProgram.volume_mesh` raised a dtype error when a parameter was float64 (#6).
+
 ## 0.1.0
 
 First public release.
