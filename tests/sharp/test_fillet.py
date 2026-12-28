@@ -1,5 +1,7 @@
 """Feature meshes of fillets: labels, tangent seams, sharp ends, watertight. CPU, resolution 32."""
 
+import sys
+
 import pytest
 import torch
 from torch import Tensor
@@ -358,6 +360,20 @@ def test_the_solves_do_not_evaluate_the_margins(monkeypatch):
     monkeypatch.setattr(sharp_faces, "recorded_taps", counted)
     _mesh(SCENES["one box edge"])
     assert len(passes) > 10 and sum(passes) <= 3
+
+
+def test_the_solves_do_not_evaluate_the_filleted_value(monkeypatch):
+    """No equation reads it. The bounds of the balls cost more than the round faces."""
+    prog = _program(SCENES["three edges at a corner"])
+    faces = build_faces(prog, None)
+    module = sys.modules["torchcad.stdlib.operations.fillet"]
+    monkeypatch.setattr(module, "_with_bounds", None)  # an error if it is called
+    points = torch.rand(50, 3, dtype=torch.float64) - 0.5
+    coeff = torch.zeros(50, len(faces.names), dtype=torch.float64)
+    coeff[:, faces.display.index("body[right,top]")] = 1.0
+    design = torch.zeros(50, dtype=torch.long)
+    _, _, gradient = tap_rows(prog, faces, points, coeff, points.new_zeros(50), design)
+    torch.testing.assert_close(gradient.norm(dim=1), torch.ones(50).double())
 
 
 def test_tap_rows_without_the_margins_equal_the_full_pass():

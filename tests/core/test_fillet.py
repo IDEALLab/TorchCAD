@@ -45,7 +45,7 @@ from torchcad.stdlib import (
     translate,
     union,
 )
-from torchcad.stdlib.face_tree import record_tree
+from torchcad.stdlib.face_tree import Tree, record_tree
 from torchcad.stdlib.primitives import FACE_NAMES
 
 RADIUS = 0.2
@@ -160,6 +160,30 @@ def test_wedge_surface_is_the_circle(angle):
     p = torch.cat([center + RADIUS * ring, torch.rand(2000, 1) - 0.5], dim=-1)
     assert out(p).abs().max() < 1e-12
     assert part(p)[0].max() < 1e-12  # the arc lies in the sharp solid
+
+
+def test_flat_faces_at_any_angle_equal_the_general_solve(monkeypatch):
+    """Two edges and the corner of a tilted cut: the constant normals against autograd's, values and gradients."""
+    p = _points(20000, 1.0)
+
+    def run() -> list[Tensor]:
+        points = p.clone().requires_grad_()
+        angle, radius = _t(30.0).requires_grad_(), _t(RADIUS).requires_grad_()
+        cutter = _box("cutter", (3.0, 3.0, 1.0), (0.0, 0.0, 0.8))
+        tilted = _named(rotate(cutter, axis="y", angle=angle), "tilted")
+        grown = _named(scale(tilted, factor=_t(1.1)), "grown")
+        part = _named(difference(_box("cube", (1.0, 1.2, 1.0)), grown), "part")
+        pairs = ["cube/top", "cube/front"]
+        edges = [["cutter/bottom", face] for face in pairs] + [pairs]
+        out = fillet(part, edges=edges, radius=radius)(points)
+        assert (out - part(points)).abs().max() > 1e-3
+        slopes = torch.autograd.grad(out.square().sum(), [points, angle, radius])
+        return [out.detach(), *slopes]
+
+    closed = run()
+    monkeypatch.setattr(Tree, "flat_gradient", lambda self, face: None)
+    for got, want in zip(closed, run()):
+        torch.testing.assert_close(got, want, rtol=1e-11, atol=1e-11)
 
 
 def test_concave_edge_of_two_boxes_is_filled_to_the_arc():

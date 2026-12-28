@@ -1,7 +1,7 @@
 """fillet: round single edges with a rolling ball. An edge is named by the two faces that meet in it.
 
 Faces: every round edge (corner) is a face of its own, for taps, margins and the feature mesher. Its name is the fillet
-node and the faces it touches: "part|plate/top|plate/right". While taps are recorded, the fillet calls extra named nodes
+node and the faces it touches: "part[plate/right,plate/top]". While taps are recorded, the fillet calls extra named nodes
 that hold these fields and what the margins read (core.FilletTap).
 
 Margins: let lo and hi be the value of the filleted shape with a face x moved away to -inf and to +inf (no node runs
@@ -20,8 +20,9 @@ no face owns the surface. The tap "clash" is > 0 there, and the feature mesher r
 
 import copy
 import math
+from collections.abc import Callable
 from dataclasses import replace
-from functools import cached_property
+from functools import cache, cached_property
 from itertools import combinations
 
 import torch
@@ -118,10 +119,9 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
     def sdf_fn(p: Tensor) -> Tensor:
         """Evaluate the filleted shape: [B, N, 3] -> [B, N]"""
         tree = record_tree(shape, p)
-        balls = _balls(tree, edges, radius)
         if recording_taps.get():
-            _record_faces(tree, balls, p)
-        return _round_edges(tree, balls)
+            return _record_faces(tree, edges, radius, p)
+        return _round_edges(tree, _balls(tree, edges, radius))
 
     return Shape(
         sdf_fn,
@@ -160,10 +160,29 @@ def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
     Returns:
         One Ball per edge and corner, sorted by their faces.
     """
+    faces: dict[str, _Face] = {}
+    return _with_bounds(
+        tree, _unbounded_balls(tree, edges, radius, faces), radius, faces
+    )
+
+
+def _unbounded_balls(
+    tree: Tree, edges: list[list[str]], radius: Tensor, faces: "dict[str, _Face]"
+) -> list[Ball]:
+    """The balls without what bounds them (Ball.room, Ball.limits): enough for the round faces and their seams.
+
+    Args:
+        tree: The recorded shape.
+        edges: Pairs of face names.
+        radius: [B, 1] radius of the ball.
+        faces: Name -> face. The touched faces are added.
+
+    Returns:
+        One Ball per edge and corner, sorted by their faces.
+    """
     outside, inside = _ball_groups(tree, edges)
-    names = {face for group in outside + inside for face in group}
-    faces = {name: _Face(tree, name, radius) for name in sorted(names)}
-    limiting = dict(faces)  # and the faces that end a ball, as far as needed
+    for name in sorted({face for group in outside + inside for face in group}):
+        faces[name] = _Face(tree, name, radius)
     balls = []
     for group in sorted(outside + inside):
         side = 1.0 if group in outside else -1.0
@@ -171,19 +190,38 @@ def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
         pin = any(not face.is_flat and side * face.sign > 0 for face in touched)
         if tree.are_square(group) and not pin:
             distance, sides = _square_ball_distance(tree, group, side, radius)
+        elif all(face.gradient is not None for face in touched):
+            distance, sides = _flat_ball_distance(touched, side, radius)
         else:
             steps = _newton_steps(tree, touched)
             distance, sides = _ball_distance(tree.points, touched, side, radius, steps)
         touches = smallest(sides) > 0
         node = tree.meeting_node(group)
-        limits, buried = _limits(tree, group, node, side, radius, limiting)
-        room = _room(tree, group, node, side, radius, buried)
+        balls.append(Ball(group, side, distance, sides, touches, node, math.inf))
+    return balls
+
+
+def _with_bounds(
+    tree: Tree, balls: list[Ball], radius: Tensor, faces: "dict[str, _Face]"
+) -> list[Ball]:
+    """The balls with Ball.room and Ball.limits.
+
+    Args:
+        tree: The recorded shape.
+        balls: The balls of _unbounded_balls.
+        radius: [B, 1] radius of the ball.
+        faces: Name -> face. The faces that end a ball are added, as far as needed.
+    """
+    out = []
+    for ball in balls:
+        limits, buried = _limits(tree, ball.faces, ball.node, ball.side, radius, faces)
+        room = _room(tree, ball.faces, ball.node, ball.side, radius, buried)
         if limits:
             # A hidden face still bounds the sharp field. Without this the field would jump to it at the seams. A ball
             # on two faces never needs more room: it is at most as far from the sharp faces as from its seams.
-            room = torch.minimum(room, ROOM_SLOPE * smallest(sides).clamp(min=0))
-        balls.append(Ball(group, side, distance, sides, touches, node, room, limits))
-    return balls
+            room = torch.minimum(room, ROOM_SLOPE * smallest(ball.sides).clamp(min=0))
+        out.append(replace(ball, room=room, limits=limits))
+    return out
 
 
 def _limits(
@@ -367,24 +405,37 @@ class _Face:
     """One face of the recorded shape, turned so that its distance grows out of the solid."""
 
     def __init__(self, tree: Tree, name: str, radius: Tensor) -> None:
+        self.tree = tree
         self.name = name
         self.sign = tree.sign(name)
         self.is_flat = tree.is_flat(name)
-        self.field = tree.face_field(name)
+        self.value = tree.value(name)
         self.step = NORMAL_STEP * radius.detach()
         # The compiler has no tangents through a solver loop. The eager field must use the same normals.
         self.has_loop = tree.has_loop(name)
-        self.reads_grad = tree.value(name).requires_grad
+        self.reads_grad = self.value.requires_grad
         self.points = tree.points.expand(len(radius), -1, -1)
+
+    @cached_property
+    def field(self) -> Callable[[Tensor], Tensor]:
+        """The face's value as a function of points: [B, N, 3] -> [B, N]."""
+        return self.tree.face_field(self.name)
+
+    @cached_property
+    def gradient(self) -> Tensor | None:
+        """[B or 1, 1, 3] gradient of the field if it is the same at every point (Tree.flat_gradient), else None."""
+        return self.tree.flat_gradient(self.name)
 
     @cached_property
     def _measured(self) -> tuple[Tensor, Tensor, Tensor]:
         """_measure at the points of the call."""
+        if self.gradient is not None:
+            return self._per_length(self.value, self.gradient)
         return self._measure(self.points)
 
     @property
     def here(self) -> tuple[Tensor, Tensor]:
-        """Distance and normal at the points of the call."""
+        """Distance and normal at the points of the call (the normal [B, 1, 3] if the gradient is known)."""
         return self._measured[:2]
 
     @property
@@ -399,13 +450,15 @@ class _Face:
             points: [B, N, 3] points.
 
         Returns:
-            (distance [B, N], normal [B, N, 3]).
+            (distance [B, N], normal [B, N, 3], or [B, 1, 3] if the gradient is known).
         """
         distance, normal, _ = self._measure(points)
         return distance, normal
 
     def _measure(self, points: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """at, and the length of the field's gradient [B, N]."""
+        """at, and the length of the field's gradient [B, N] (or [B, 1])."""
+        if self.gradient is not None:
+            return self._per_length(self.field(points), self.gradient)
         # eager autograd does not run in inference mode
         no_autograd = torch.is_inference_mode_enabled() and not is_marking()
         if self.has_loop or no_autograd:
@@ -415,6 +468,12 @@ class _Face:
             needs_grad = points.requires_grad or self.reads_grad
             keep_graph = torch.is_grad_enabled() and needs_grad
             value, slope = point_gradient(self.field, points, keep_graph)
+        return self._per_length(value, slope)
+
+    def _per_length(
+        self, value: Tensor, slope: Tensor
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """_measure from the field's value and gradient."""
         length = slope.norm(dim=-1).clamp(min=1e-6)
         distance = self.sign * value / length
         return distance, self.sign * slope / length[..., None], length
@@ -461,6 +520,21 @@ def _square_ball_distance(
     """
     sides = [side * tree.lift(face, tree.value(face)) + radius for face in faces]
     return torch.stack(sides, dim=-1).norm(dim=-1) - radius, sides
+
+
+def _flat_ball_distance(
+    faces: list[_Face], side: float, radius: Tensor
+) -> tuple[Tensor, list[Tensor]]:
+    """_ball_distance for flat faces at any angle: their normals are the same at every point, so the ball's center is
+    a linear function of the recorded distances."""
+    duals, solvable = _dual_vectors([side * face.here[1] for face in faces])
+    to_offset = torch.cat(duals, dim=1)  # [B, faces, 3]
+    gaps = torch.stack([side * face.here[0] + radius for face in faces], dim=-1)
+    offset = gaps @ to_offset  # [B, N, 3] center to point
+    length = to_offset.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+    sides = offset @ (to_offset / length).transpose(1, 2)  # [B, N, faces]
+    sides = torch.where(solvable[..., None], sides, -radius[..., None])
+    return offset.norm(dim=-1) - radius, list(sides.unbind(dim=-1))
 
 
 def _ball_distance(
@@ -596,16 +670,30 @@ def _dot(a: Tensor, b: Tensor) -> Tensor:
 # ---- faces and margins for taps ----
 
 
-def _record_faces(tree: Tree, balls: list[Ball], points: Tensor) -> None:
-    """Call the round faces, and what the margins read, as named nodes (see the module docstring).
+def _record_faces(
+    tree: Tree, edges: list[list[str]], radius: Tensor, points: Tensor
+) -> Tensor:
+    """The filleted value, with the round faces and what the margins read called as named nodes (see the module
+    docstring).
 
     Args:
         tree: The recorded shape.
-        balls: Its round edges and corners.
+        edges: Pairs of face names.
+        radius: [B, 1] radius of the ball.
         points: The points the fillet received.
-    """
 
-    def call(tap: FilletTap, field) -> None:
+    Returns:
+        [B, N] the value (zeros if the recorder skips it: nobody reads it).
+    """
+    faces: dict[str, _Face] = {}
+    balls = _unbounded_balls(tree, edges, radius, faces)
+
+    @cache
+    def bounded() -> list[Ball]:
+        """The balls with their bounds. The round faces do not read them, only the value and the margins."""
+        return _with_bounds(tree, balls, radius, faces)
+
+    def call(tap: FilletTap, field) -> Tensor:
         """One named node. Its field runs only if the recorder asks for the node."""
         short = [face.partition("/")[2].replace("/", ":") for face in tap.faces]
         name = "|".join(short)
@@ -621,9 +709,9 @@ def _record_faces(tree: Tree, balls: list[Ball], points: Tensor) -> None:
         )
         batch_size = len(tree.value(tree.top))
         node = Shape(field, batch_size=batch_size, name=name, tap_info=info)
-        node(points)
+        return node(points)
 
-    for ball in balls:
+    for index, ball in enumerate(balls):
         call(FilletTap("face", ball.faces), lambda p, b=ball: b.side * b.distance)
         for face, side in zip(ball.faces, ball.sides):
             beyond = tuple(other for other in ball.faces if other != face)
@@ -631,16 +719,20 @@ def _record_faces(tree: Tree, balls: list[Ball], points: Tensor) -> None:
             call(tap, lambda p, s=side: s)
         call(
             FilletTap("margin", ball.faces),
-            lambda p, b=ball: _ball_margin(tree, balls, b),
+            lambda p, i=index: _ball_margin(tree, bounded(), bounded()[i]),
         )
     if len({ball.side for ball in balls}) == 2:
-        call(FilletTap("clash", ()), lambda p: _clash(tree, balls))
+        call(FilletTap("clash", ()), lambda p: _clash(tree, bounded()))
     for unit in tree.units():
         call(
             FilletTap("margin", (unit,)),
-            lambda p, u=unit: _unit_margin(tree, balls, u),
+            lambda p, u=unit: _unit_margin(tree, bounded(), u),
         )
-        call(FilletTap("lost", (unit,)), lambda p, u=unit: _unit_loss(tree, balls, u))
+        call(
+            FilletTap("lost", (unit,)),
+            lambda p, u=unit: _unit_loss(tree, bounded(), u),
+        )
+    return call(FilletTap("value", ()), lambda p: _round_edges(tree, bounded()))
 
 
 def _seen_from(balls: list[Ball], faces: tuple[str, ...], value: Tensor) -> list[Ball]:

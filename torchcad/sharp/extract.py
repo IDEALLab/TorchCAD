@@ -310,7 +310,7 @@ def jacobian(
 
     Returns:
         F (N, S), J (N, S, 3), zero at unused slots, and the taps at each used slot's point (len(names), len(point)),
-        zeros for those that only a margin reads (see faces.tap_rows).
+        zeros for those that were not read (see faces.tap_rows).
     """
     values, picked, gradient = tap_rows(
         prog, faces, x[point], coeff, const, design[point]

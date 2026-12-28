@@ -190,6 +190,7 @@ class Tree:
         self.nodes = nodes
         self.points = points
         self.top = next(iter(nodes))
+        self._frames: dict[str | None, Affine] = {}
 
     def value(self, path: str) -> Tensor:
         """[B, N] recorded value of a node."""
@@ -563,6 +564,25 @@ class Tree:
             return torch.where(now <= -FAR_BELOW, now, chosen)
         return smallest(values) if node.op in MIN_OPS else largest(values)
 
+    def flat_gradient(self, face: str) -> Tensor | None:
+        """The gradient of a flat face's value in the points of the top: the same at every point.
+
+        Returns:
+            [B or 1, 1, 3] gradient, None if the face is no plane or its direction is not known from the structure.
+        """
+        info = self.nodes[face].shape.tap_info
+        if not self.is_flat(face) or info.axis_index is None or info.outward is None:
+            return None
+        return info.outward * self._to_face(face).matrix[:, None, info.axis_index]
+
+    def _to_face(self, face: str) -> Affine:
+        """The map from the points of the top to the points a face receives. The faces of one node share it."""
+        parent = self.nodes[face].parent
+        if parent not in self._frames:
+            objects = {path: node.shape for path, node in self.nodes.items()}
+            self._frames[parent] = compose_frame(self, objects, face, 1, self.points)
+        return self._frames[parent]
+
     def face_field(self, face: str) -> Callable[[Tensor], Tensor]:
         """A face's value as a function of points where the top receives them: [B, N, 3] -> [B, N].
 
@@ -571,8 +591,7 @@ class Tree:
         leaf = self.nodes[face].shape
         to_face: Affine | None = None
         if any(node.shape.point_map is not None for node in self.ancestors(face)):
-            objects = {path: node.shape for path, node in self.nodes.items()}
-            to_face = compose_frame(self, objects, face, 1, self.points)
+            to_face = self._to_face(face)
 
         def field_at(points: Tensor) -> Tensor:
             local = points if to_face is None else to_face.apply(points)

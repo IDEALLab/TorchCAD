@@ -52,8 +52,9 @@ class FilletTap:
         role: "face": the field of the round face, > 0 outside. "side": > 0 on the ball's side of the seam at
             `touch`. "clash": > 0 where an outside and an inside edge overlap: the surface there is a mix of both that
             no face describes. "margin": see taps.fillet_margins (of a round face, or of the unit `faces[0]`: a face or a node
-            the fillet cannot look into). "lost": the part of a unit's margin that comes from round edges.
-        faces: The faces the ball touches (sorted), or the unit. Empty for "clash".
+            the fillet cannot look into). "lost": the part of a unit's margin that comes from round edges. "value": the
+            fillet's own value again, so that a recorder that does not read it can skip its work.
+        faces: The faces the ball touches (sorted), or the unit. Empty for "clash" and "value".
         touch: Role "side": the touched face that the ball leaves there.
         beyond: Role "side": what lies past the seam: the other face (an edge), or the round edge of these two (a
             corner).

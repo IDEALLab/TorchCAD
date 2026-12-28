@@ -16,7 +16,7 @@ A loft of two different profiles is split the same way: its side S = (1 - t) sta
 sub-faces S|fa|fb for every face fa of the start profile and fb of the end profile; one owns where fa owns in the
 start profile and fb in the end profile. Pairs that never meet own nothing (empty faces).
 
-Round edges (fillet): each is a plain face with a field of its own (display name "part|plate/top|plate/right"). The
+Round edges (fillet): each is a plain face with a field of its own (display name "part[plate/right,plate/top]"). The
 fillet node ("part") is their parent and owns nothing, as a blend. A round face's
 rows are single taps that the fillet computes (taps.fillet_margins), a row whose sibling has the sign 0. The rows of a
 face of the filleted shape stay as they are, plus one for what round edges take from it. Where a round edge ends on a
@@ -492,6 +492,7 @@ def recorded_taps(
     faces: Faces,
     points: Tensor,
     design: Tensor,
+    only: list[str] | None,
     margins: bool,
 ) -> dict[str, Tensor]:
     """Every tap of faces.names at points, each point for its own design, one field call: the body's built shape,
@@ -502,6 +503,7 @@ def recorded_taps(
         faces: The face table.
         points: (N, 3).
         design: Design per point (N,).
+        only: The taps to evaluate (taps.record), or None: all. The others read as zeros.
         margins: False: the taps that only a margin reads (Faces.margin_taps) are not evaluated and read as zeros.
 
     Returns:
@@ -512,9 +514,9 @@ def recorded_taps(
         table = points
     else:
         table, column = points_by_design(points, design, faces.designs)
-    with taps.record(prog, margins=margins) as recorder:
+    with taps.record(prog, only=only, margins=margins) as recorder:
         body = prog.get_shape(faces.body)(table)
-    if not margins:
+    if only is not None or not margins:
         zeros = torch.zeros_like(body)
         for name in faces.taps:
             recorder.values.setdefault(name, zeros)
@@ -536,7 +538,7 @@ def tap_values(
     Returns:
         (len(names), N) values.
     """
-    found = recorded_taps(prog, faces, points, design, margins=True)
+    found = recorded_taps(prog, faces, points, design, None, margins=True)
     return torch.stack(list(found.values()))[faces.tap_index]
 
 
@@ -550,7 +552,8 @@ def tap_rows(
 ) -> tuple[Tensor, Tensor, Tensor]:
     """The taps at points, and per point m the combination sum_t coeff[m, t] * tap_t + const[m] with its gradient.
     One forward, and one backward through the taps that a combination reads. None reads a tap that only a margin
-    reads (Faces.margin_taps): these are not evaluated, their values are zeros.
+    reads (Faces.margin_taps): these are not evaluated, their values are zeros. In a body with such taps (a fillet)
+    this holds for every tap that no combination reads: the filleted value costs more than the faces.
 
     Args:
         prog: The program.
@@ -568,11 +571,12 @@ def tap_rows(
     """
     with torch.enable_grad():
         points = points.detach().requires_grad_(True)
-        found = recorded_taps(prog, faces, points, design, margins=False)
+        read = [i for i, is_read in enumerate(coeff.any(dim=0).tolist()) if is_read]
+        only = [faces.names[i] for i in read] if faces.margin_taps else None
+        found = recorded_taps(prog, faces, points, design, only, margins=False)
         values = torch.stack([v.detach() for v in found.values()])[faces.tap_index]
         if len(points) == 0:
             return values, const, points.detach()
-        read = [i for i, is_read in enumerate(coeff.any(dim=0).tolist()) if is_read]
         if not faces.margin_taps.isdisjoint(read):
             names = [faces.names[i] for i in read if i in faces.margin_taps]
             raise RuntimeError(
