@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The `aero` extra requires `neuralfoil<0.4`. NeuralFoil 0.4 has a new model that the torch port does not read yet.
+
 ## 0.1.0
 
 First public release.

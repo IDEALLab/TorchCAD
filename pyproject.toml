@@ -69,7 +69,7 @@ gui = [
     "watchdog",
 ]
 aero = [
-    "neuralfoil",
+    "neuralfoil<0.4",  # 0.4 is a new model (new weights and inputs), the torch port follows 0.3
 ]
 import = [
     "gmsh<5",  # 5.x is AGPL-3.0-or-later
