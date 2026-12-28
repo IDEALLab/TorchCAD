@@ -253,7 +253,7 @@ def resolve(table: taps.NodeTable, ref: str) -> str:
     """The path of a face reference: a full path, a node name used once, or the end of exactly one path
     ("lens_seat/front": the face "front" of the node "lens_seat", in whatever body it is), or the name of a round edge
     (taps.face_name)."""
-    if "|" in ref:
+    if "|" in ref or ref.endswith("]"):
         return table.resolve(ref)
     if ref in table.nodes or sum(n.name == ref for n in table.nodes.values()) == 1:
         return table.resolve(ref)

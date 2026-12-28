@@ -519,7 +519,7 @@ def yaml_node_lines(
         )  # the shape names: the first key's indent
         if len(match.group(1)) == shape_indent:
             starts.setdefault(match.group(2), (i, shape_indent))
-    names = [n for n in path.split("|")[0].split("/") if n in starts]
+    names = [n for n in path.split("|")[0].split("[")[0].split("/") if n in starts]
     if not names:
         return None
     first, indent = starts[names[-1]]

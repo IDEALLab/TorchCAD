@@ -76,7 +76,7 @@ operation are listed under [Face references](constraints.md#face-references): `t
 - The blend of a `blend_union` is split by the faces it connects. Its faces are named `blend|face_a|face_b`. The side of
   a `loft` between two different profiles is split in the same way.
 - A `fillet` is one face with the name of the fillet, e.g. `rounded`. Every round edge is a part of it with a name of
-  its own, `rounded|face_a|face_b` (a corner: `rounded|face_a|face_b|face_c`), however many edges there are. The
+  its own, `rounded[face_a,face_b]` (a corner: `rounded[face_a,face_b,face_c]`), however many edges there are. The
   triangles belong to the parts. `face_parent` leads from a part to the fillet.
 - A `fillet` leaves the other faces where they are, so it does not change their names: below a fillet `rounded`, the
   top of a box `b` is still `b/top`, not `rounded/b/top`.

@@ -167,9 +167,9 @@ def test_names():
     table = taps.NodeTable(recorder.nodes)
     round_faces = [f for f in table.leaves() if table.nodes[f].face == "fillet"]
     assert [taps.face_name(table, f) for f in round_faces] == [
-        "part|boss/boss_side|plate/top"
+        "part[boss/boss_side,plate/top]"
     ]
-    assert table.resolve("part|boss/boss_side|plate/top") == round_faces[0]
+    assert table.resolve("part[boss/boss_side,plate/top]") == round_faces[0]
     # the fillet leaves the other faces where they are: they keep the names they have without it
     assert taps.face_name(table, "part/sharp/plate/top") == "sharp/plate/top"
     assert table.resolve("sharp/plate/top") == "part/sharp/plate/top"
@@ -184,7 +184,7 @@ def test_a_fillet_below_another_node_keeps_the_names_of_that_node():
     table = taps.NodeTable(recorder.nodes)
     names = [taps.face_name(table, f) for f in table.leaves()]
     assert "moved/sharp/plate/top" in names
-    assert "moved/part|boss/boss_side|plate/top" in names
+    assert "moved/part[boss/boss_side,plate/top]" in names
     assert not any(name.startswith("moved/part/") for name in names)
 
 
@@ -198,7 +198,7 @@ def test_names_do_not_depend_on_the_order_of_the_edges():
         names.append([taps.face_name(table, f) for f in table.leaves()])
     assert names[0] == names[1]
     assert len(names[0]) == 6 + 12 + 8
-    assert "part|right|top" in names[0] and "part|back|right|top" in names[0]
+    assert "part[right,top]" in names[0] and "part[back,right,top]" in names[0]
 
 
 def test_taps_are_the_round_fields():
@@ -206,13 +206,13 @@ def test_taps_are_the_round_fields():
     p[:, 1] = 0.0
     x, z = p[:, 0] - 0.5 + RADIUS, p[:, 2] - 0.5 + RADIUS
     prog = program(SCENES["one box edge"], "part")
-    out = prog.taps(p, ["part|right|top"], backend="eager")["part|right|top"][0]
+    out = prog.taps(p, ["part[right,top]"], backend="eager")["part[right,top]"][0]
     torch.testing.assert_close(out, torch.hypot(x, z) - RADIUS, rtol=0, atol=1e-7)
 
     # an inside edge: > 0 outside the solid too
     x, z = p[:, 0] - 0.3 - RADIUS, p[:, 2] - RADIUS
     prog = program(SCENES["inside edge that ends at two faces"], "part")
-    name = "part|plate/top|post/right"
+    name = "part[plate/top,post/right]"
     out = prog.taps(p, [name], backend="eager")[name][0]
     torch.testing.assert_close(out, RADIUS - torch.hypot(x, z), rtol=0, atol=1e-7)
 
@@ -305,7 +305,7 @@ def test_the_fillet_name_means_all_round_faces(scene, parts):
     x = _surface(prog)
     table, values, _, _ = _record(prog, x)
     names = [taps.face_name(table, f) for f in taps.round_faces(table, "part")]
-    assert set(names) == {f"part|{part}" for part in parts}
+    assert set(names) == {f"part[{part}]".replace("|", ",") for part in parts}
     whole = taps.margin(table, values, "part")[0].detach()
     each = torch.stack([taps.margin(table, values, n)[0].detach() for n in names])
     assert ((whole < 0) == (each < 0).any(dim=0)).all()
@@ -322,7 +322,7 @@ def test_an_edge_that_does_not_exist_owns_nothing_under_both_names():
     prog = program(SCENES["sunk boss"], "part")
     x = _surface(prog)
     table, values, _, _ = _record(prog, x)
-    for name in ("part", "part|boss/boss_side|plate/top"):
+    for name in ("part", "part[boss/boss_side,plate/top]"):
         assert (taps.margin(table, values, name) > 0).all()
 
 
@@ -418,7 +418,7 @@ def test_a_face_that_the_fillet_removed_is_reported():
 
 
 def test_constraint_on_a_round_face_is_refused():
-    with pytest.raises(NotImplementedError, match=r"body\|right\|top.*fillet 'body'"):
-        _touch(_cap(1.0, ["top", "right"]), "body|right|top").evaluate_constraints()
+    with pytest.raises(NotImplementedError, match=r"body\[right,top\].*fillet 'body'"):
+        _touch(_cap(1.0, ["top", "right"]), "body[right,top]").evaluate_constraints()
     with pytest.raises(NotImplementedError, match="'body' is a fillet"):
         _touch(_cap(1.0, ["top", "right"]), "body").evaluate_constraints()

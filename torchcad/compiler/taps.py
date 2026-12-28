@@ -148,7 +148,7 @@ class NodeTable:
 
     def resolve(self, tap: str) -> str:
         """Path of a tap request: a full path, a node name used by exactly one call, or the name of a face in labels
-        (see face_name: "part/plate/top" below a fillet, a round face "rounded|plate/top|plate/right").
+        (see face_name: "part/plate/top" below a fillet, a round face "rounded[plate/top,plate/right]").
 
         Args:
             tap: Path or name.
@@ -710,7 +710,7 @@ def face_name(table: NodeTable, path: str) -> str:
     """The name of a face in labels: its path without the fillet nodes above it. A fillet leaves the faces of its shape
     where they are, so they keep their names: "part/plate/top" stays "part/plate/top" below a fillet "rounded", not
     "rounded/part/plate/top". A round edge is its fillet node and the faces it touches, with their paths below the
-    filleted shape: "rounded|plate/top|plate/right". If two faces would get the same name, both keep their paths."""
+    filleted shape: "rounded[plate/top,plate/right]". If two faces would get the same name, both keep their paths."""
     name = _shown_name(table, path)
     same = [p for p in table.nodes if p != path and _shown_name(table, p) == name]
     return path if same else name
@@ -722,7 +722,7 @@ def _shown_name(table: NodeTable, path: str) -> str:
     if node.fillet is not None and node.fillet.role == "face":
         assert node.parent is not None, "a fillet calls its faces"
         faces = (f.partition("/")[2] for f in node.fillet.faces)
-        return "|".join([_without_fillets(table, node.parent), *faces])
+        return f"{_without_fillets(table, node.parent)}[{','.join(faces)}]"
     return _without_fillets(table, path)
 
 

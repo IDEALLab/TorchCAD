@@ -58,7 +58,7 @@ def _curves(labels: Labels) -> dict[frozenset, bool]:
 def test_one_box_edge():
     result, error = _mesh(SCENES["one box edge"])
     labels = result.labels[0]
-    ball = "body|right|top"
+    ball = "body[right,top]"
     assert error < 1e-9
     assert ball in _used(labels)
     curves = {pair: s for pair, s in _curves(labels).items() if ball in pair}
@@ -87,7 +87,7 @@ def test_the_fillet_is_the_parent_of_its_round_faces(scene, parts):
     names, parent = labels.face_names, labels.face_parent.tolist()
     whole = names.index("body")
     children = [name for name, p in zip(names, parent) if p == whole]
-    assert children == [name for name in names if name.startswith("body|")]
+    assert children == [name for name in names if name.startswith("body[")]
     assert len(children) == parts and set(children) <= _used(labels)
     assert {p for p, name in zip(parent, names) if name not in children} == {-1}
     assert "body" not in _used(labels)
@@ -111,7 +111,7 @@ def test_a_fillet_under_a_blend_is_split_by_its_round_faces():
     fillet, blend = at["body/round"], at["body"]
     assert fillet in faces.blends and blend in faces.blends
     assert all(fillet not in sub[1:] for sub in faces.subs)
-    assert faces.parent[at["body/round|right|top"]] == fillet
+    assert faces.parent[at["body/round[right,top]"]] == fillet
     of_blend = [i for i, sub in enumerate(faces.subs) if sub[0] == blend]
     assert len(of_blend) == 7 and (faces.parent[of_blend] == blend).all()
 
@@ -125,7 +125,10 @@ def test_box_with_round_corners(shift):
     labels = result.labels[0]
     assert error < 5e-3
     assert len(_used(labels)) == 6 + 12 + 8
-    names = [name.split("|")[1:] or [name.split("/")[-1]] for name in labels.face_names]
+    names = [
+        name[:-1].split("[")[1].split(",") if "[" in name else [name.split("/")[-1]]
+        for name in labels.face_names
+    ]
     seams = 0
     for (a, b), smooth in zip(labels.curve_faces.tolist(), labels.curve_smooth):
         first, second = set(names[a]), set(names[b])
@@ -146,7 +149,7 @@ def test_round_rim(scene, side):
     result, error = _mesh(SCENES[scene])
     labels = result.labels[0]
     assert error < 1e-9
-    (ball,) = [name for name in _used(labels) if "|" in name]
+    (ball,) = [name for name in _used(labels) if "[" in name]
     top = "sharp/plate/top"
     curves = {pair: s for pair, s in _curves(labels).items() if ball in pair}
     assert curves == {frozenset((ball, top)): True, frozenset((ball, side)): True}
@@ -159,7 +162,7 @@ def test_inside_edge_ends_flush_with_the_faces_next_to_it():
     """The front and back of the post grow past their own edges: they close the ends of the round edge."""
     result, error = _mesh(SCENES["inside edge that ends at two faces"])
     assert error < 1e-9
-    ball = "body|plate/top|post/right"
+    ball = "body[plate/top,post/right]"
     curves = _curves(result.labels[0])
     assert not curves[frozenset((ball, "sharp/post/front"))]
     assert not curves[frozenset((ball, "sharp/post/back"))]
@@ -245,7 +248,7 @@ def test_flush_end_of_three_coplanar_boxes():
 def test_edge_that_does_not_exist_gives_an_empty_face():
     result, _ = _mesh(SCENES["sunk boss"])
     labels = result.labels[0]
-    ball = "body|boss/boss_side|plate/top"
+    ball = "body[boss/boss_side,plate/top]"
     assert ball in labels.face_names and ball not in _used(labels)
     assert labels.face_parent[labels.face_names.index(ball)] == labels.face_names.index(
         "body"
@@ -257,8 +260,8 @@ def test_seams_are_solved_across_the_face():
     prog = _program(SCENES["all box edges"])
     faces = build_faces(prog, None)
     at = {name: i for i, name in enumerate(faces.display)}
-    top, edge = at["cube/top"], at["body|right|top"]
-    corner = at["body|back|right|top"]
+    top, edge = at["cube/top"], at["body[right,top]"]
+    corner = at["body[back,right,top]"]
     assert (top, edge) in faces.seams and (edge, corner) in faces.seams
     assert (top, corner) not in faces.seams  # they touch in a point
     plain, seam = combo_equations(faces, [top, edge])
@@ -330,7 +333,7 @@ def test_two_designs():
     for d in range(2):
         assert_consistent(out[d])
         labels, points = out.labels[d], out.vertices[d]
-        ball = labels.face_names.index("body|right|top")
+        ball = labels.face_names.index("body[right,top]")
         strip = labels.tri[labels.tri_face == ball].reshape(-1)
         low = points[strip][:, 0].min().item()
         assert abs(low - (0.5 - radius[d].item())) < 1e-7

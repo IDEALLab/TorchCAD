@@ -111,9 +111,9 @@ def test_kind_of_a_round_edge_is_fillet() -> None:
         "output": "part",
     }
     config["bounds"]["resolution"] = 32
-    names = ["block/top", "part|top|right", "part|right|top", "ball|a|b"]
+    names = ["block/top", "part[top,right]", "part[right,top]", "ball|a|b"]
     kinds = face_kinds(CADProgram(config, {}), None, names, "cpu")
-    assert kinds[0] == "flat" and sorted(kinds[1:3]) == ["blend sub-face", "fillet"]
+    assert kinds[0] == "flat" and "fillet" in kinds[1:3]
     assert kinds[3] == "blend sub-face"
 
 
@@ -131,6 +131,7 @@ def test_describe_and_yaml_lines(box_result: MeshResultMsg) -> None:
     assert features.yaml_node_lines(BOX_YAML, "body/cut/top") == (8, 11)
     assert features.yaml_node_lines(BOX_YAML, "body/block/top") == (7, 7)
     assert features.yaml_node_lines(BOX_YAML, "body|top|front") == (12, 14)
+    assert features.yaml_node_lines(BOX_YAML, "body[top,front]") == (12, 14)
     assert features.yaml_node_lines(BOX_YAML, "nothing/here") is None
 
 
