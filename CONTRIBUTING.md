@@ -63,3 +63,6 @@ batching rules.
 
 TorchCAD is distributed under the LGPL-3.0-or-later and also offered under a commercial license, see
 [LICENSE](LICENSE). Please contact the maintainers before you start on a large contribution.
+
+ETH Zurich needs your permission to offer your contribution under both licenses. Before we merge your first pull
+request, please sign the [contributor agreement](https://torchcad.ideal.ethz.ch/cla/). You sign once.
