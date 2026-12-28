@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- The `aero` extra requires `neuralfoil<0.4`. NeuralFoil 0.4 has a new model that the torch port does not read yet.
 - `CADProgram.volume_mesh` raised a dtype error when a parameter was float64 (#6).
 
 ## 0.1.0
