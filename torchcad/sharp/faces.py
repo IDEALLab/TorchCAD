@@ -16,6 +16,13 @@ A loft of two different profiles is split the same way: its side S = (1 - t) sta
 sub-faces S|fa|fb for every face fa of the start profile and fb of the end profile; one owns where fa owns in the
 start profile and fb in the end profile. Pairs that never meet own nothing (empty faces).
 
+Round edges (fillet): each is a plain face with a field of its own (display name "part|plate/top|plate/right"). Its
+rows are single taps that the fillet computes (taps.fillet_margins), a row whose sibling has the sign 0. The rows of a
+face of the filleted shape stay as they are, plus one for what round edges take from it. Where a round edge ends on a
+face, that face grows past its own edge: its rows then give way to a relief tap, min(row, relief). The seam of a round
+edge and a face it touches is tangent, f_a - f_b has a double root there. It is solved on the zero set of the round
+edge's side tap instead (Faces.seams), which crosses the face at a right angle.
+
 Coincident siblings: a sibling that ties with the face's branch (|difference| < TIE) and has the same normal
 (1 - n . n' < SAME_NORMAL) is the same surface and does not count (its row is moved FAR out of the way). The same
 rule as `taps.margin` with points (taps.node_margins).
@@ -34,6 +41,7 @@ from torchcad.program import CADProgram
 TIE = 1e-5  # a sibling whose value is closer than this to the face's own ties with it
 SAME_NORMAL = 1e-3  # 1 - n_sibling . n_face below this (about 2.6 deg): a tied sibling is the same surface
 FAR = 1.0  # how far a coincident sibling is moved out of the way
+CLASH = 1e-6  # an outside and an inside round edge that both change the field by more than this overlap
 NORMAL_EPS = 1e-12  # added to |grad| when the tie rule normalizes tap gradients
 
 
@@ -75,6 +83,11 @@ class Faces:
         side: +1 at a min node, -1 at a max node, per design (B, R) (a select node's side is per design).
         offset: Added to the row's gap, per design (B, R): + radius under a cubic blend, - radius for a blend
             strip.
+        relief: Per row the tap of its relief (R,), -1 for none.
+        seams: (face, round face that has a tangent seam with it) -> the row that is zero on the seam. The first can
+            be a round face too, e.g. an edge that runs into a corner.
+        clashes: Indices of the taps that are > 0 where round edges overlap that cannot be told apart (role "clash"
+            of core.FilletTap).
         inner: Per row whether it is an inner row of its face (R,) bool (see the module docstring).
         node_path: Per row the path of its node.
         other_path: Per row the path of the sibling's child at that node.
@@ -104,6 +117,9 @@ class Faces:
     other_sign: Tensor
     side: Tensor
     offset: Tensor
+    relief: Tensor
+    seams: dict[tuple[int, int], int]
+    clashes: list[int]
     inner: Tensor
     node_path: list[str]
     other_path: list[str]
@@ -134,7 +150,9 @@ def faces_in(table: taps.NodeTable, body: str | None) -> list[str]:
     """
 
     def leaf(node: taps.NodeInfo) -> bool:
-        return node.kind is not None and not node.children and node.tappable
+        if node.kind is None or node.kind in taps.MARGIN_KINDS:
+            return False
+        return not node.children and node.tappable
 
     return [
         path
@@ -167,8 +185,14 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
     names = list(
         dict.fromkeys(faces + [t for f in faces for t in taps.margin_taps(table, f)])
     )
+    names += [
+        p
+        for p, n in table.nodes.items()
+        if n.fillet is not None and n.fillet.role == "clash"
+    ]
     found = margin_rows(table, faces, names, designs)
     rows, branch_sign, sign = found.rows, found.branch_sign, found.sign
+    relief = found.relief
     blends, plain, subs = blend_subfaces(table, faces)
     n_subs = len(subs)
     if n_subs:  # sub-faces go after the faces, before the other taps
@@ -178,6 +202,7 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
             return tap + n_subs if tap >= n_faces else tap
 
         rows = [(f, shifted(m), ms, shifted(o), os_) for f, m, ms, o, os_ in rows]
+        relief = [shifted(r) for r in relief]
         branch_sign += [dict(branch_sign[i]) for i, _, _ in subs]
         sign += [sign[i] for i, _, _ in subs]
     count = n_faces + n_subs
@@ -198,13 +223,15 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
         j for j in plain if any(_inside(faces[j], faces[i]) for i in loft_sides)
     ]
     sub = [(-1, -1, -1)] * n_faces + subs
-    display = faces + [
+    display = [taps.face_name(table, f) for f in faces] + [
         f"{faces[i]}|{faces[a].split('/')[-1]}|{faces[b].split('/')[-1]}"
         for i, a, b in subs
     ]
     related = [
         [_inside(p, q) or _inside(q, p) for q in names[:count]] for p in names[:count]
     ]
+    for a, b in found.seams:  # tangent, not coplanar
+        related[a][b] = related[b][a] = True
     distinct = list(dict.fromkeys(names))
 
     def column(i: int, dtype: torch.dtype) -> Tensor:
@@ -233,6 +260,13 @@ def build_faces(prog: CADProgram, body: str | None) -> Faces:
         other_sign=column(4, torch.float64),
         side=per_row(found.sides),
         offset=per_row(found.offsets),
+        relief=torch.tensor(relief, dtype=torch.int64, device=device),
+        seams=found.seams,
+        clashes=[
+            i
+            for i, n in enumerate(names)
+            if (info := table.nodes[n].fillet) is not None and info.role == "clash"
+        ],
         inner=torch.tensor(inner, dtype=torch.bool, device=device),
         node_path=[node for node, _ in found.paths],
         other_path=[other for _, other in found.paths],
@@ -257,7 +291,9 @@ class MarginRows:
         rows: Per row (face, mine, mine_sign, other, other_sign), taps as indices into the names.
         sides: Per row its side per design (B,).
         offsets: Per row its offset per design (B,).
-        paths: Per row (node path, sibling path).
+        paths: Per row (node path, sibling path), "" for a single tap.
+        relief: Per row the tap of its relief, -1 for none (see the module docstring).
+        seams: As Faces.seams.
         branch_sign: Per face: branch on its path -> sign of the branch value in f_face units.
         sign: Per face the sign of the body field in f_face units where the face owns.
     """
@@ -266,6 +302,8 @@ class MarginRows:
     sides: list[Tensor]
     offsets: list[Tensor]
     paths: list[tuple[str, str]]
+    relief: list[int]
+    seams: dict[tuple[int, int], int]
     branch_sign: list[dict[str, float]]
     sign: list[float]
 
@@ -273,7 +311,8 @@ class MarginRows:
 def margin_rows(
     table: taps.NodeTable, faces: list[str], names: list[str], designs: int
 ) -> MarginRows:
-    """Per face one row per (min/max node on its path, sibling at that node), and a blend strip's two rows.
+    """Per face one row per (min/max node on its path, sibling at that node), a blend strip's two rows,
+    and the taps of the fillets on its path (taps.fillet_margins).
 
     Args:
         table: The node table of one evaluation.
@@ -289,8 +328,18 @@ def margin_rows(
         """A node's [B] (or [1]) value as (designs,) float64."""
         return value.detach().reshape(-1).to(torch.float64).expand(designs)
 
-    out = MarginRows([], [], [], [], [], [])
+    def single(f: int, tap: str, side: float, node: str) -> None:
+        """A row that is side * tap: a sibling with the sign 0."""
+        index = names.index(tap)
+        out.rows.append((f, index, 1.0, index, 0.0))
+        out.sides.append(torch.full((designs,), side))
+        out.offsets.append(torch.zeros(designs, dtype=torch.float64))
+        out.paths.append((node, ""))
+        out.relief.append(-1)
+
+    out = MarginRows([], [], [], [], [], {}, [], [])
     for f, face in enumerate(faces):
+        first_row = len(out.rows)
         out.branch_sign.append({face: 1.0})
         own = table.nodes[face]
         if own.kind in taps.BLEND_KINDS:
@@ -302,9 +351,23 @@ def margin_rows(
             out.offsets += [-radius, -radius]
             # a - b = radius: b wins past it
             out.paths += [(face, own.children[1]), (face, own.children[0])]
+            out.relief += [-1, -1]
         below = 1.0  # sign of the branch below the node, in f_face units
         for node, child in taps.path_nodes(table, face):
             out.branch_sign[f][child] = below
+            if node.kind in taps.FILLET_KINDS:
+                at = taps.fillet_margins(table, node, face)
+                if at.lost is None or at.unit is None:
+                    for side_tap, beyond in at.sides.items():
+                        out.seams[faces.index(beyond), f] = len(out.rows)
+                        single(f, side_tap, -1.0, node.path)
+                    single(f, at.margin, 1.0, node.path)
+                    continue
+                single(f, at.lost, 1.0, node.path)
+                for r in range(first_row, len(out.rows)):
+                    if not _inside(out.paths[r][0], at.unit):
+                        out.relief[r] = names.index(at.margin)
+                continue
             if node.kind in taps.LOFT_KINDS:  # a positive mix of both profiles, no row
                 continue
             signs = {
@@ -328,6 +391,7 @@ def margin_rows(
                     out.sides.append(side)
                     out.offsets.append(offset)
                     out.paths.append((node.path, c))
+                    out.relief.append(-1)
         out.sign.append(below)
     return out
 
@@ -368,6 +432,29 @@ def blend_subfaces(
 
 
 # ---- field calls --------------------------------------------------------------------------------------------------
+
+
+def check_clashes(faces: Faces, points: Tensor, values: Tensor) -> None:
+    """Raise where an outside and an inside round edge of one fillet overlap on the surface.
+
+    Args:
+        faces: The face table.
+        points: Points on the surface (N, 3).
+        values: Tap values there (len(names), N).
+
+    Raises:
+        NotImplementedError: Naming the fillet and the place.
+    """
+    for tap in faces.clashes:
+        worst, at = values[tap].max(dim=0)
+        if float(worst) > CLASH:
+            node = faces.names[tap].rpartition("/")[0]
+            place = ", ".join(f"{x:.3g}" for x in points[at].tolist())
+            raise NotImplementedError(
+                f"feature_mesh: an outside and an inside round edge of fillet {node!r} overlap near ({place}), where "
+                "no single face is the surface (e.g. a round upright edge that ends in a round foot). Leave one of the "
+                "two edges sharp, make the radius smaller, or use prog.mesh."
+            )
 
 
 def tap_values(
@@ -449,7 +536,8 @@ def margins(
     mine = faces.mine_sign[:, None] * values[faces.mine]
     other = faces.other_sign[:, None] * values[faces.other]
     gap = faces.side[design].T * (mine - other) + faces.offset[design].T
-    row, point = ((mine - other).abs() < TIE).nonzero(as_tuple=True)
+    tie = ((mine - other).abs() < TIE) & (faces.other_sign != 0)[:, None]
+    row, point = tie.nonzero(as_tuple=True)
     if len(row):
         tap = torch.cat([faces.mine[row], faces.other[row]])
         key, inverse = torch.unique(
@@ -468,6 +556,9 @@ def margins(
         signs = faces.mine_sign[row] * faces.other_sign[row]
         same = 1 - signs * (n_mine * n_other).sum(-1) < SAME_NORMAL
         gap[row[same], point[same]] = -FAR
+    if bool((faces.relief >= 0).any()):
+        relief = values[faces.relief.clamp(min=0)]
+        gap = torch.where(faces.relief[:, None] >= 0, torch.minimum(gap, relief), gap)
 
     def amax(rows: Tensor) -> Tensor:
         out = torch.full(
@@ -554,6 +645,8 @@ def combo_equations(
     With substitute, a branch that a (or b) owns reads f_a (or f_b) times its sign in a row: smooth where the
     branch has kinks. Without, the row reads its two branch taps as they are (see `equations`: coplanar faces).
 
+    With a tangent seam between two of the faces (Faces.seams): see seam_equations.
+
     Args:
         faces: The face table.
         combo: Two or three face indices.
@@ -585,11 +678,47 @@ def combo_equations(
             return [face(base)] + [row(r, base, f) for r, f in zip(rows, rest)]
         return None
 
+    if any((a, b) in faces.seams for a in combo for b in combo):
+        return seam_equations(faces, combo)
     for distinct in [True, False] if len(combo) == 3 else [False]:
         for base in combo:
             if (out := with_base(base, distinct)) is not None:
                 return out
     return [face(f) for f in combo]
+
+
+def seam_equations(faces: Faces, combo: list[int]) -> list[Equation]:
+    """The equations of an edge or a corner with a tangent seam (Faces.seams) between two of its faces: f = 0 of one
+    of them (a face before a round edge before a corner ball), the seam row of every face joined to it by seams, and
+    f = 0 of the others.
+
+    Args:
+        faces: The face table.
+        combo: Two or three face indices.
+
+    Returns:
+        One equation per face of the combo.
+    """
+
+    def seam(a: int, b: int) -> int:
+        return faces.seams.get((a, b), faces.seams.get((b, a), -1))
+
+    # the first face of a seam is never the ball of another face in it
+    base = next(
+        a
+        for a in combo
+        if any((a, b) in faces.seams for b in combo)
+        and not any((b, a) in faces.seams for b in combo)
+    )
+    out: list[Equation] = [({base: 1.0}, -1)]
+    joined, rest = [base], [f for f in combo if f != base]
+    for _ in range(len(rest)):
+        for f in rest:
+            rows = [seam(a, f) for a in joined if seam(a, f) >= 0]
+            if f not in joined and rows:
+                joined.append(f)
+                out.append(({faces.rows[rows[0]][1]: 1.0}, rows[0]))
+    return out + [({f: 1.0}, -1) for f in rest if f not in joined]
 
 
 def equations(

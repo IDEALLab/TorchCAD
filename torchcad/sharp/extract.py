@@ -44,6 +44,7 @@ from torchcad.sharp.faces import (
     Faces,
     Slots,
     build_slots,
+    check_clashes,
     equations,
     face_rows,
     margins,
@@ -212,6 +213,8 @@ def project_and_label(
     x = project(prog, faces, points, design)
     with torch.no_grad():
         values = tap_values(prog, faces, x, design)
+        if len(x):
+            check_clashes(faces, x, values)
     return x, owners(prog, faces, x, values, design)
 
 

@@ -1,11 +1,12 @@
 """The tree below an op: one recorded evaluation, and what each face means for the value at the top.
 
 An op that works on single faces (fillet) needs more of its child shape than one field. record_tree evaluates the
-shape once and keeps the value of every named node. From these values alone Tree.fold tells what the top value would
-be if one face had another value. No node runs twice for that.
+shape once and keeps the value of every named node. From these values alone Tree.evaluate tells what the top value
+would be if some faces had other values, or if edges were round. No node runs twice for that.
 """
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -63,6 +64,34 @@ class Node:
         if info is not None and info.kind is not None:
             return info.kind
         return self.shape.op
+
+
+@dataclass
+class Ball:
+    """A round edge (two faces) or corner (three faces) of a recorded shape: a ball that rolls along the faces.
+
+    Attributes:
+        faces: Paths of the faces it touches, sorted.
+        side: 1.0 for an outside edge (it cuts), -1.0 for an inside edge (it fills).
+        distance: [B, N] distance to the ball for an outside edge, minus the field of the filled shape for an inside
+            edge.
+        sides: Per face [B, N]: how far the point lies inside the seam where the ball leaves this face, < 0 past it
+            or if there is no edge.
+        touches: [B, N] bool, where the ball is the surface: every side > 0. None: everywhere.
+        node: Path of the node where the faces meet.
+    """
+
+    faces: tuple[str, ...]
+    side: float
+    distance: Tensor | float
+    sides: list[Tensor]
+    touches: Tensor | None
+    node: str
+
+
+def same_face(path: str) -> str:
+    """A path without its call numbers: "swept/p#2/right" -> "swept/p/right"."""
+    return re.sub(r"#\d+", "", path)
 
 
 class _Recorder:
@@ -153,24 +182,37 @@ class Tree:
         return value
 
     def faces(self) -> list[str]:
-        """Paths of the nodes that call no other named node."""
-        return [path for path, node in self.nodes.items() if not node.children]
+        """Paths of the nodes that call no other named node (without the extra nodes of a fillet below)."""
+        return [
+            path
+            for path, node in self.nodes.items()
+            if not node.children
+            and (node.shape.tap_info is None or node.shape.tap_info.fillet is None)
+        ]
 
-    def resolve(self, face: str) -> str:
-        """Path of a face.
+    def resolve(self, face: str) -> list[str]:
+        """Paths of a face: one per call of it.
 
         Args:
-            face: Its path, or an end of the path that only this face has ("plate/top", "top").
+            face: Its path, or an end of the path that only this face has ("plate/top", "top"). Without call
+                numbers ("p/right"), it means every call ("p/right" and "p#2/right").
 
         Raises:
             ValueError: No face, or several faces (the message lists them).
         """
         faces = self.faces()
-        if face in faces:
-            return face
-        found = [path for path in faces if path.endswith(f"/{face}")]
-        if len(found) == 1:
-            return found[0]
+        if face in faces and "#" in face:
+            return [face]
+        found = [
+            path
+            for path in faces
+            if f"/{path}".endswith(f"/{face}")
+            or f"/{same_face(path)}".endswith(f"/{face}")
+        ]
+        exact = [path for path in found if same_face(path) == face]
+        found = exact or found
+        if len({same_face(path) for path in found}) == 1:
+            return found
         if found:
             raise ValueError(
                 f"face {face!r} is ambiguous, it matches {found}. Give more of the path."
@@ -181,6 +223,23 @@ class Tree:
                 f"{face!r} is a shape with several faces. Name one of them: {inside}"
             )
         raise ValueError(f"there is no face {face!r}. The faces are {faces}")
+
+    def edges(self, first: str, second: str) -> list[tuple[str, str]]:
+        """Pairs of face paths of an edge: the two faces of the same call of every node both lie in.
+
+        Args:
+            first: Face name (see resolve).
+            second: Face name.
+        """
+        pairs = []
+        for a in self.resolve(first):
+            for b in self.resolve(second):
+                split = [(x, y) for x, y in zip(a.split("/"), b.split("/")) if x != y]
+                # they part at two calls of one node: faces of two copies
+                if split and same_face(split[0][0]) == same_face(split[0][1]):
+                    continue
+                pairs.append((min(a, b), max(a, b)))
+        return pairs
 
     def ancestors(self, path: str) -> list[Node]:
         """The nodes above a node, from its parent up to the top."""
@@ -235,14 +294,46 @@ class Tree:
         Raises:
             NotImplementedError: The two angle caps of a partial revolve: a max or a min per design.
         """
-        above = {node.path for node in self.ancestors(second)}
-        meet = next(node for node in self.ancestors(first) if node.path in above)
+        meet = self.nodes[self.meeting_node((first, second))]
         if meet.op == "select":
             raise NotImplementedError(
                 f"the edge between the angle caps {first!r} and {second!r}: it is an outside or an inside edge "
                 "depending on the angles, which is not supported"
             )
         return (meet.op not in MIN_OPS) == (self._sign_below(meet.path, None) > 0)
+
+    def meeting_node(self, faces: tuple[str, ...]) -> str:
+        """Path of the lowest node above all of these faces."""
+        return next(
+            node.path
+            for node in self.ancestors(faces[0])
+            if all(is_inside(face, node.path) for face in faces)
+        )
+
+    def units(self) -> list[str]:
+        """The parts the top value is folded from: every face, and every node with an op that cannot be folded (its
+        faces count as one)."""
+        out, open_nodes = [], [self.top]
+        while open_nodes:
+            node = self.nodes[open_nodes.pop(0)]
+            named = all(child.name is not None for child in node.shape.inputs)
+            if node.children and node.op in FOLDED_OPS and named:
+                open_nodes += node.children
+            else:
+                out.append(node.path)
+        return out
+
+    def lift(self, path: str, value: Tensor) -> Tensor:
+        """[B, N] a value at a node with the sign and the scale it has in the top value."""
+        return self.sign(path) * self._scale_above(path) * value
+
+    def _scale_above(self, path: str) -> Tensor | float:
+        """What the scale ops above a node multiply its value by: [B, 1], or 1.0 without any."""
+        factor: Tensor | float = 1.0
+        for node in self.ancestors(path):
+            if node.op == "scale":
+                factor = factor * _scale_factor(node)
+        return factor
 
     def fold(self, face: str, value: Tensor | float) -> Tensor | float:
         """The top value if one face had another value, from the recorded values of all other nodes.
@@ -254,61 +345,96 @@ class Tree:
         Returns:
             [B, N] tensor, or +-math.inf if nothing else bounds the top value.
         """
-        child = face
-        for node in self.ancestors(face):
-            value = self._fold_node(node, child, value)
-            child = node.path
+        return self.evaluate({face: value}, [])
+
+    def evaluate(
+        self,
+        changed: dict[str, Tensor | float],
+        balls: "list[Ball]",
+        path: str | None = None,
+    ) -> Tensor | float:
+        """The value of a node with other values at some nodes below it and with round edges. No node runs again.
+
+        A ball is one more child of the node where its faces meet: a max (of an outside edge's faces) or a min.
+
+        Args:
+            changed: Path -> [B, N] value or +-math.inf.
+            balls: The round edges and corners.
+            path: The node, None for the top.
+
+        Returns:
+            [B, N] tensor, or +-math.inf if nothing bounds the value.
+        """
+        path = self.top if path is None else path
+        if path in changed:
+            return changed[path]
+        node = self.nodes[path]
+        touched = [*changed, *(ball.node for ball in balls)]
+        below = {
+            child: self.evaluate(changed, balls, child)
+            for child in node.children
+            if any(is_inside(other, child) for other in touched)
+        }
+        value = self._combine(node, below) if below else self.value(path)
+        for ball in balls:
+            if ball.node == path:
+                value = self._add_ball(node, value, ball, changed, balls)
         return value
 
-    def _fold_node(
-        self, node: Node, child: str, value: Tensor | float
+    def _add_ball(
+        self,
+        node: Node,
+        value: Tensor | float,
+        ball: "Ball",
+        changed: dict[str, Tensor | float],
+        balls: "list[Ball]",
     ) -> Tensor | float:
-        """The value of one node if its child had another value."""
-        if node.op in SAME_VALUE_OPS:
-            return value
-        if node.op == "inverse":
-            return -value
-        if node.op == "scale":
-            return value if _is_infinite(value) else value * _scale_factor(node)
-        if node.op in SHARP_BOX_OPS | EXACT_BOX_OPS:
-            return self._fold_box(node, child, value)
+        """The value of a node with a ball as one more child."""
+        turn = -1.0 if node.op in MIN_OPS else 1.0
+        # The rest of each branch bounds the ball: the branch with the touched face, and every other ball on it, moved
+        # away to infinity. (With those balls the bound would jump at their seams.)
+        heights = [ball.distance / self._scale_above(node.path)]
+        for face in ball.faces:
+            branch = next(c for c in node.children if is_inside(face, c))
+            away = turn * self._sign_below(face, node.path) * math.inf
+            others = [other for other in balls if face not in other.faces]
+            limit = self.evaluate({**changed, face: away}, others, branch)
+            heights.append(turn * _child_sign(node, branch) * limit)
+        height = smallest(heights)
+        if ball.touches is not None:
+            like = self.value(node.path)
+            height = torch.as_tensor(height, dtype=like.dtype, device=like.device)
+            height = torch.where(ball.touches, height, -FAR_BELOW)
+        return turn * largest([turn * value, height])
 
-        value = _child_sign(node, child) * value
-        others = [
-            _child_sign(node, other) * self.value(other)
-            for other in node.children
-            if other != child
-        ]
+    def _combine(
+        self, node: Node, changed: dict[str, Tensor | float]
+    ) -> Tensor | float:
+        """The value of one node if some of its children had other values."""
+        if node.op in SAME_VALUE_OPS | {"inverse", "scale"}:
+            (value,) = changed.values()
+            if node.op == "inverse":
+                return -value
+            if node.op == "scale" and not _is_infinite(value):
+                return value * _scale_factor(node)
+            return value
+        values = [changed.get(c, self.nodes[c].value) for c in node.children]
+        if node.op in SHARP_BOX_OPS | EXACT_BOX_OPS:
+            return _box_value(node, values)
+
+        values = [_child_sign(node, c) * v for c, v in zip(node.children, values)]
         if node.op == "select":
             info = node.shape.tap_info
             assert info is not None and info.is_min is not None, "a select has is_min"
-            smallest, largest = _smallest([value, *others]), _largest([value, *others])
-            like = others[0]
+            now = self.value(node.path)
             chosen = torch.where(
                 info.is_min.reshape(-1, 1),
-                torch.as_tensor(smallest, dtype=like.dtype, device=like.device),
-                torch.as_tensor(largest, dtype=like.dtype, device=like.device),
+                torch.as_tensor(smallest(values), dtype=now.dtype, device=now.device),
+                torch.as_tensor(largest(values), dtype=now.dtype, device=now.device),
             )
             # the wedge of a full revolve: a constant far below, the angle caps do not count
-            now = self.value(node.path)
             return torch.where(now <= -FAR_BELOW, now, chosen)
-        if node.op in MIN_OPS:
-            return _smallest([value, *others])
-        return _largest([value, *others])
-
-    def _fold_box(
-        self, node: Node, child: str, value: Tensor | float
-    ) -> Tensor | float:
-        """A box or rectangle: the max of its faces, and the Euclidean distance outside if it is exact."""
-        values = [value if c == child else self.value(c) for c in node.children]
-        per_axis = [
-            _largest([plus, minus]) for plus, minus in zip(values[::2], values[1::2])
-        ]
-        largest = _largest(per_axis)
-        if _is_infinite(largest) or node.op in SHARP_BOX_OPS:
-            return largest
-        outside = torch.stack(per_axis, dim=-1).clamp(min=0).norm(dim=-1)
-        return torch.where(largest > 0, outside, largest)
+        return smallest(values) if node.op in MIN_OPS else largest(values)
 
     def face_field(self, face: str) -> Callable[[Tensor], Tensor]:
         """A face's value as a function of points where the top receives them: [B, N, 3] -> [B, N].
@@ -329,6 +455,24 @@ class Tree:
         return field_at
 
 
+def is_inside(path: str, node: str) -> bool:
+    """True if path is the node or below it."""
+    return path == node or path.startswith(node + "/")
+
+
+def _box_value(node: Node, values: list[Tensor | float]) -> Tensor | float:
+    """A box or rectangle from its faces: their max, and the Euclidean distance outside if it is exact."""
+    per_axis = [
+        largest([plus, minus]) for plus, minus in zip(values[::2], values[1::2])
+    ]
+    inside = largest(per_axis)
+    if _is_infinite(inside) or node.op in SHARP_BOX_OPS:
+        return inside
+    like = torch.zeros_like(inside)
+    outside = torch.stack([like + v for v in per_axis], dim=-1).clamp(min=0)
+    return torch.where(inside > 0, outside.norm(dim=-1), inside)
+
+
 def _child_sign(node: Node, child: str) -> float:
     """-1.0 if the child's value enters the node negated, else 1.0."""
     subtracted = node.op == "difference" and child != node.children[0]
@@ -347,7 +491,7 @@ def _is_infinite(value: Tensor | float) -> bool:
     return not isinstance(value, Tensor)
 
 
-def _largest(values: list[Tensor | float]) -> Tensor | float:
+def largest(values: list[Tensor | float]) -> Tensor | float:
     """Pointwise max of tensors and +-math.inf."""
     if math.inf in [v for v in values if _is_infinite(v)]:
         return math.inf
@@ -360,7 +504,7 @@ def _largest(values: list[Tensor | float]) -> Tensor | float:
     return out
 
 
-def _smallest(values: list[Tensor | float]) -> Tensor | float:
+def smallest(values: list[Tensor | float]) -> Tensor | float:
     """Pointwise min of tensors and +-math.inf."""
     if -math.inf in [v for v in values if _is_infinite(v)]:
         return -math.inf

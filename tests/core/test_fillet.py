@@ -187,6 +187,22 @@ def test_outside_and_inside_edges_together():
     torch.testing.assert_close(both, filled + cut - sharp, rtol=0, atol=1e-13)
 
 
+def test_overlapping_boxes_are_each_rounded():
+    """Two boxes in a union with round edges: the union of the two round boxes, also where they overlap."""
+    first, second = (
+        _box("a", (1.0, 1.0, 1.0)),
+        _box("b", (0.6, 0.8, 1.4), (0.5, 0.1, 0.0)),
+    )
+    edges = {"a": ["top", "right"], "b": ["top", "front"]}
+    part = _named(union(first, second), "part")
+    p = _points(20000, 1.0)
+    out = _round(part, [[f"{n}/{face}" for face in e] for n, e in edges.items()])(p)
+    exact = torch.minimum(
+        _round(first, [edges["a"]])(p), _round(second, [edges["b"]])(p)
+    )
+    torch.testing.assert_close(out, exact, rtol=0, atol=1e-13)
+
+
 # ---- the rest of the tree bounds a blend ----
 
 
@@ -485,11 +501,11 @@ def test_outer_recorder_sees_every_node_once():
         out = prog.get_shape()(p)
     with taps.record(prog) as plain:
         prog.get_shape().inputs[0](p)  # the sharp bracket
-    assert list(recorder.nodes) == ["part", *(f"part/{path}" for path in plain.nodes)]
+    # then the nodes the fillet adds: its faces and margins (test_fillet_faces.py)
+    names = [path for path, node in recorder.nodes.items() if node.fillet is None]
+    assert names == ["part", *(f"part/{path}" for path in plain.nodes)]
     assert torch.equal(recorder.values["part"], out)
-    table = taps.NodeTable(recorder.nodes)
-    with pytest.raises(NotImplementedError, match="fillet"):
-        list(taps.path_nodes(table, "part/bracket/plate/top"))
+    assert torch.equal(prog.get_shape()(p), out)
 
 
 def test_pruned_outer_recorder():
@@ -562,6 +578,45 @@ def test_face_names():
         _round(part, [["plate", "post/left"]])(p)
     with pytest.raises(ValueError, match="twice"):
         _round(part, [["plate/top", "part/plate/top"]])(p)
+
+
+def _two_copies(lift: float) -> Shape:
+    """A box "p" twice in a union, with one name. The second one is in a block: its top lies `lift` above the block's."""
+    size = (1.0, 1.0, 1.0)
+    second = _box("p", size, (1.0, 0.0, lift))
+    block = _box("block", (1.6, 1.6, 1.0), (1.0, 0.0, 0.0))
+    return _named(union(_box("p", size, (-1.0, 0.0, 0.0)), second, block), "part")
+
+
+def test_face_of_a_node_called_twice():
+    """A name without call numbers means every call."""
+    part = _two_copies(0.4)
+    p = _points(20000, 1.6)
+    tree = record_tree(part, p[None])
+    assert tree.resolve("p/right") == ["part/p/right", "part/p#2/right"]
+    assert tree.resolve("p#2/right") == ["part/p#2/right"]
+    assert tree.edges("p/right", "p/top") == [
+        ("part/p/right", "part/p/top"),
+        ("part/p#2/right", "part/p#2/top"),
+    ]
+    assert len(tree.edges("p/top", "block/right")) == 2
+    sharp, both = part(p), _round(part, [["p/right", "p/top"]])(p)
+    second = _round(part, [["p#2/right", "p#2/top"]])(p)
+    here = p[:, 0] > 0
+    assert torch.equal(both[:, here], second[:, here])
+    assert torch.equal(second[:, ~here], sharp[:, ~here])
+    assert (both != sharp)[:, ~here].any() and (both != sharp)[:, here].any()
+
+
+def test_a_call_without_the_edge_changes_nothing():
+    part = _two_copies(-0.4)  # the edge of the second box is inside the block
+    p = _points(20000, 1.6)
+    sharp, out = part(p), _round(part, [["p/right", "p/top"]])(p)
+    surface = sharp.abs() < 0.05
+    assert torch.equal(
+        (out != sharp) & surface & (p[:, 0] > 0), torch.zeros_like(surface)
+    )
+    assert ((out != sharp) & surface & (p[:, 0] < 0)).any()
 
 
 @pytest.mark.parametrize(

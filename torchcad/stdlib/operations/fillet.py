@@ -1,17 +1,42 @@
-"""fillet: round single edges with a rolling ball. An edge is named by the two faces that meet in it."""
+"""fillet: round single edges with a rolling ball. An edge is named by the two faces that meet in it.
+
+Faces: every round edge (corner) is a face of its own, for taps, margins and the feature mesher. Its name is the fillet
+node and the faces it touches: "part|plate/top|plate/right". While taps are recorded, the fillet calls extra named nodes
+that hold these fields and what the margins read (core.FilletTap).
+
+Margins: let lo and hi be the value of the filleted shape with a face x moved away to -inf and to +inf (no node runs
+again: Tree.evaluate). The value is x clamped to [lo, hi], so x is the surface where
+
+    margin(x) = max(lo - x, x - hi) < 0
+
+A ball (T) and a face it touches (S), or a corner ball (T) and a round edge that runs into it (S), have a tangent seam:
+their difference is a double root there. The ball's side s_T (Ball.sides: distance to the seam, > 0 on the ball's side)
+has a simple root. So lo and hi of S read S + min(s_T) instead of T, those of T leave S out, and T owns only where every
+s_T > 0. An edge that does not exist has s_T < 0 everywhere: its face owns nothing.
+
+Where an outside and an inside edge overlap (a round upright edge that ends in a round foot), the field is their mix and
+no face owns the surface. The tap "clash" is > 0 there, and the feature mesher raises an error.
+"""
 
 import copy
 import math
+from dataclasses import replace
 from itertools import combinations
 
 import torch
 from torch import Tensor
 
-from torchcad.core import Shape
+from torchcad.core import FilletTap, Shape, TapInfo, recording_taps
 from torchcad.datum import reject_solid_bound_datums
 from torchcad.loader import loadable_shape
-from torchcad.stdlib.face_tree import Tree, record_tree
+from torchcad.stdlib.face_tree import (
+    Ball,
+    Tree,
+    record_tree,
+    smallest,
+)
 from torchcad.stdlib.operations.blend_union import validate_positive
+from torchcad.stdlib.operations.revolve import FAR_BELOW
 from torchcad.utils import validate_tensor
 
 DATUM_POLICY = "propagate"
@@ -31,6 +56,8 @@ SOLVED = 0.1
 MEETS = 0.01
 # two faces with sin^2(angle) below this (about 0.6 deg) are parallel: no edge
 PARALLEL = 1e-4
+# the part of a margin that comes from round edges, where they change nothing
+NO_LOSS = -1.0
 
 
 @loadable_shape(raw_expr_args=("edges",))
@@ -44,7 +71,8 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
     Args:
         shape: The shape.
         edges: Pairs of face names. A face name is a node path or an end of one that only this face has, e.g.
-            [plate/top, boss_circle]. Every curve where the two faces meet is rounded.
+            [plate/top, boss_circle]. Every curve where the two faces meet is rounded. A node that is called twice
+            (path p and p#2) is meant with all its calls: p/right names both.
         radius: [B, 1] radius of the ball.
 
     Returns:
@@ -71,7 +99,11 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
 
     def sdf_fn(p: Tensor) -> Tensor:
         """Evaluate the filleted shape: [B, N, 3] -> [B, N]"""
-        return _round_edges(record_tree(shape, p), edges, radius)
+        tree = record_tree(shape, p)
+        balls = _balls(tree, edges, radius)
+        if recording_taps.get():
+            _record_faces(tree, balls, p)
+        return _round_edges(tree, balls)
 
     return Shape(
         sdf_fn,
@@ -99,8 +131,8 @@ def _check_edges(edges: list[list[str]]) -> None:
             )
 
 
-def _round_edges(tree: Tree, edges: list[list[str]], radius: Tensor) -> Tensor:
-    """The field of a recorded shape with round edges.
+def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
+    """The balls of the round edges and corners at the recorded points.
 
     Args:
         tree: The recorded shape.
@@ -108,24 +140,32 @@ def _round_edges(tree: Tree, edges: list[list[str]], radius: Tensor) -> Tensor:
         radius: [B, 1] radius of the ball.
 
     Returns:
-        [B, N] field.
+        One Ball per edge and corner, sorted by their faces.
     """
-    sharp = tree.value(tree.top)
-    outside_groups, inside_groups = _ball_groups(tree, edges)
-    names = {face for group in outside_groups + inside_groups for face in group}
+    outside, inside = _ball_groups(tree, edges)
+    names = {face for group in outside + inside for face in group}
     faces = {name: _Face(tree, name, radius) for name in sorted(names)}
+    balls = []
+    for group in sorted(outside + inside):
+        side = 1.0 if group in outside else -1.0
+        touched = [faces[name] for name in group]
+        distance, sides = _ball_distance(tree.points, touched, side, radius)
+        touches = smallest(sides) > 0
+        node = tree.meeting_node(group)
+        balls.append(Ball(group, side, distance, sides, touches, node))
+    return balls
 
+
+def _round_edges(tree: Tree, balls: list[Ball]) -> Tensor:
+    """[B, N] the field of the recorded shape with round edges."""
+    sharp = tree.value(tree.top)
+    cuts = [ball for ball in balls if ball.side > 0]
+    fills = [ball for ball in balls if ball.side < 0]
     # Cuts only raise the field, fills only lower it: no edge undoes another.
-    cut = filled = sharp
-    for group in outside_groups:
-        ball = _ball_field(tree, [faces[name] for name in group], 1.0, radius)
-        cut = torch.maximum(cut, ball)
-    for group in inside_groups:
-        ball = _ball_field(tree, [faces[name] for name in group], -1.0, radius)
-        filled = torch.minimum(filled, -ball)
-    if not inside_groups:
+    cut, filled = tree.evaluate({}, cuts), tree.evaluate({}, fills)
+    if not fills:
         return cut
-    if not outside_groups:
+    if not cuts:
         return filled
     return cut + (filled - sharp)
 
@@ -145,16 +185,16 @@ def _ball_groups(
     outside: list[tuple[str, ...]] = []
     inside: list[tuple[str, ...]] = []
     for edge in edges:
-        first, second = sorted(tree.resolve(face) for face in edge)
-        if first == second:
-            raise ValueError(
-                f"a fillet edge needs two different faces, but {edge!r} names {first!r} twice"
-            )
-        tree.check_path(first)
-        tree.check_path(second)
-        pairs = outside if tree.is_outside_edge(first, second) else inside
-        if (first, second) not in pairs:
-            pairs.append((first, second))
+        for first, second in tree.edges(*edge):
+            if first == second:
+                raise ValueError(
+                    f"a fillet edge needs two different faces, but {edge!r} names {first!r} twice"
+                )
+            tree.check_path(first)
+            tree.check_path(second)
+            pairs = outside if tree.is_outside_edge(first, second) else inside
+            if (first, second) not in pairs:
+                pairs.append((first, second))
     for pairs in (outside, inside):
         names = sorted({face for pair in pairs for face in pair})
         pairs += [
@@ -215,30 +255,9 @@ def _gradient(field, points: Tensor, step: Tensor) -> Tensor:
     return torch.stack(slopes, dim=-1)
 
 
-def _ball_field(tree: Tree, faces: list[_Face], side: float, radius: Tensor) -> Tensor:
-    """The field of the round edge (or corner) between two (three) faces, the sharp field where the ball is not.
-
-    Args:
-        tree: The recorded shape.
-        faces: The faces the ball touches.
-        side: 1.0 for an outside edge. -1.0 for an inside edge: the same, with solid and void exchanged.
-        radius: [B, 1] radius of the ball.
-
-    Returns:
-        [B, N] field, times side.
-    """
-    distance, touches = _ball_distance(tree.points, faces, side, radius)
-    # The rest of the shape bounds the blend: the top value with a face moved away to infinity.
-    for face in faces:
-        limit = tree.fold(face.name, side * face.sign * math.inf)
-        if isinstance(limit, Tensor):
-            distance = torch.minimum(distance, side * limit)
-    return torch.where(touches, distance, side * tree.value(tree.top))
-
-
 def _ball_distance(
     points: Tensor, faces: list[_Face], side: float, radius: Tensor
-) -> tuple[Tensor, Tensor]:
+) -> tuple[Tensor, list[Tensor]]:
     """Distance to the ball that touches the faces from inside the solid (side -1.0: from outside).
 
     The center lies where all distances are -radius. For flat faces one linear solve gives it. For curved faces this
@@ -251,7 +270,9 @@ def _ball_distance(
         radius: [B, 1] radius of the ball.
 
     Returns:
-        (distance [B, N], bool [B, N]: the point lies between the contact points of the ball, so it is the surface).
+        (distance [B, N], per face [B, N] the point's distance to the plane through the ball's center and its other
+        contact points, > 0 on this face's side. The ball is the surface where all are > 0. -radius where there is no
+        ball or no edge).
     """
     distances = [side * face.here[0] for face in faces]
     normals = [side * face.here[1] for face in faces]
@@ -277,10 +298,11 @@ def _ball_distance(
         solvable = solvable & solved & meet
         offset = points - center
 
-    between = solvable
+    sides = []
     for dual in duals:
-        between = between & (_dot(offset, dual) > 0)
-    return offset.norm(dim=-1) - radius, between
+        length = dual.norm(dim=-1).clamp(min=1e-6)
+        sides.append(torch.where(solvable, _dot(offset, dual) / length, -radius))
+    return offset.norm(dim=-1) - radius, sides
 
 
 def _faces_at(
@@ -357,3 +379,135 @@ def _combine(weights: list[Tensor], vectors: list[Tensor]) -> Tensor:
 def _dot(a: Tensor, b: Tensor) -> Tensor:
     """[B, N, 3] . [B, N, 3] -> [B, N]"""
     return (a * b).sum(dim=-1)
+
+
+# ---- faces and margins for taps ----
+
+
+def _record_faces(tree: Tree, balls: list[Ball], points: Tensor) -> None:
+    """Call the round faces, and what the margins read, as named nodes (see the module docstring).
+
+    Args:
+        tree: The recorded shape.
+        balls: Its round edges and corners.
+        points: The points the fillet received.
+    """
+
+    def call(tap: FilletTap, field) -> None:
+        """One named node. Its field runs only if the recorder asks for the node."""
+        short = [face.partition("/")[2].replace("/", ":") for face in tap.faces]
+        name = "|".join(short)
+        if tap.role != "face":
+            name += f"~{tap.role}"
+        if tap.touch is not None:
+            name += f"~{short[tap.faces.index(tap.touch)]}"
+        is_face = tap.role == "face"
+        info = TapInfo(
+            face="fillet" if is_face else None,
+            kind=None if is_face else "fillet_margin",
+            fillet=tap,
+        )
+        batch_size = len(tree.value(tree.top))
+        node = Shape(field, batch_size=batch_size, name=name, tap_info=info)
+        node(points)
+
+    for ball in balls:
+        call(FilletTap("face", ball.faces), lambda p, b=ball: b.side * b.distance)
+        for face, side in zip(ball.faces, ball.sides):
+            beyond = tuple(other for other in ball.faces if other != face)
+            tap = FilletTap("side", ball.faces, face, beyond)
+            call(tap, lambda p, s=side: s)
+        call(
+            FilletTap("margin", ball.faces),
+            lambda p, b=ball: _ball_margin(tree, balls, b),
+        )
+    if len({ball.side for ball in balls}) == 2:
+        call(FilletTap("clash", ()), lambda p: _clash(tree, balls))
+    for unit in tree.units():
+        call(
+            FilletTap("margin", (unit,)),
+            lambda p, u=unit: _unit_margin(tree, balls, u),
+        )
+        call(FilletTap("lost", (unit,)), lambda p, u=unit: _unit_loss(tree, balls, u))
+
+
+def _seen_from(balls: list[Ball], faces: tuple[str, ...], value: Tensor) -> list[Ball]:
+    """The balls as the margin of a face or ball reads them (see the module docstring).
+
+    Args:
+        balls: All balls.
+        faces: The face, or the faces the ball touches. The ball itself and the round edges that run into it are
+            left out.
+        value: [B, N] its field, > 0 outside. Read instead of a ball that touches it: plus how far inside the seam.
+    """
+    out = []
+    for ball in balls:
+        if set(ball.faces) <= set(faces):
+            continue
+        if set(ball.faces) > set(faces):
+            distance = ball.side * value + smallest(ball.sides)
+            ball = replace(ball, distance=distance, touches=None)
+        out.append(ball)
+    return out
+
+
+def _unit_range(tree: Tree, balls: list[Ball], unit: str) -> tuple:
+    """(lo, hi): the top value with a unit moved away to -inf and to +inf, [B, N] each or +-math.inf."""
+    away = tree.sign(unit) * math.inf
+    return (
+        tree.evaluate({unit: -away}, balls),
+        tree.evaluate({unit: away}, balls),
+    )
+
+
+def _unit_margin(tree: Tree, balls: list[Ball], unit: str) -> Tensor:
+    """[B, N] max(lo - x, x - hi) of a face of the sharp shape."""
+    value = tree.lift(unit, tree.value(unit))
+    lo, hi = _unit_range(tree, _seen_from(balls, (unit,), value), unit)
+    return _outside_range(value, lo, hi)
+
+
+def _unit_loss(tree: Tree, balls: list[Ball], unit: str) -> Tensor:
+    """[B, N] _unit_margin where round edges move lo or hi, else NO_LOSS."""
+    value = tree.lift(unit, tree.value(unit))
+    sharp = _unit_range(tree, [], unit)
+    rounded = _unit_range(tree, _seen_from(balls, (unit,), value), unit)
+    out = torch.full_like(value, NO_LOSS)
+    for before, after, sign in zip(sharp, rounded, (1.0, -1.0)):
+        if isinstance(after, Tensor):
+            loss = torch.where(after != before, sign * (after - value), NO_LOSS)
+            out = torch.maximum(out, loss)
+    return out
+
+
+def _ball_margin(tree: Tree, balls: list[Ball], ball: Ball) -> Tensor:
+    """[B, N] max(lo - x, x - hi) of a round edge or corner, without its sides (they are taps of their own)."""
+    value = ball.side * ball.distance
+    others = _seen_from(balls, ball.faces, value)
+    # the faces it touches do not count against it
+    gone = {face: -ball.side * tree.sign(face) * math.inf for face in ball.faces}
+    without = tree.evaluate(gone, others)
+    everywhere = replace(ball, distance=math.inf, touches=None)
+    alone = tree.evaluate(gone, [*others, everywhere])
+    lo, hi = (without, alone) if ball.side > 0 else (alone, without)
+    return _outside_range(value, lo, hi)
+
+
+def _clash(tree: Tree, balls: list[Ball]) -> Tensor:
+    """[B, N] how much an outside and an inside edge both change the field at a point: the smaller of the two, minus
+    the distance to the surface (another shape may cover the place where they overlap)."""
+    sharp = tree.value(tree.top)
+    cut = tree.evaluate({}, [ball for ball in balls if ball.side > 0])
+    filled = tree.evaluate({}, [ball for ball in balls if ball.side < 0])
+    overlap = torch.minimum(cut - sharp, sharp - filled)
+    return overlap - (cut + (filled - sharp)).abs()
+
+
+def _outside_range(value: Tensor, lo: Tensor | float, hi: Tensor | float) -> Tensor:
+    """[B, N] max(lo - value, value - hi). An infinite end does not count."""
+    out = torch.full_like(value, -FAR_BELOW)
+    if isinstance(lo, Tensor):
+        out = torch.maximum(out, lo - value)
+    if isinstance(hi, Tensor):
+        out = torch.maximum(out, value - hi)
+    return out
