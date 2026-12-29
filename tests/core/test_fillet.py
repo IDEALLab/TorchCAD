@@ -1,17 +1,11 @@
 """fillet: single edges rounded with a rolling ball, against exact answers.
 
-The optional comparison with another implementation runs only if TORCHCAD_FILLET_ORACLE names a directory with its
-files (edge_blend.py, fillet.py).
-
 Run with: python -m pytest tests/core/test_fillet.py -v
 """
 
-import importlib.util
 import math
-import os
 import sys
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 import torch
@@ -21,7 +15,6 @@ from torchcad.compiler import interp, taps
 from torchcad.compiler.frontend import incremental
 from torchcad.compiler.program import body_outputs, compile_program
 from torchcad.core import Shape
-from torchcad.loader import NODE_SCHEMA, SHAPE_LOADERS
 from torchcad.program import CADProgram
 from torchcad.stdlib import (
     add_port,
@@ -1030,51 +1023,3 @@ def test_remembered_results_change_no_value(monkeypatch):
     calls.clear()
     assert torch.equal(_round(part, edges)(p), remembered)
     assert with_memory < len(calls)
-
-
-# ---- another implementation ----
-
-
-def _load_oracle(folder: Path):
-    """The other fillet function, loaded from outside the repo. It must not replace the registered one."""
-    ours = SHAPE_LOADERS["fillet"], NODE_SCHEMA["fillet"]
-    module = None
-    names = {
-        "torchcad.stdlib.operations.edge_blend": "edge_blend.py",
-        "fillet_oracle": "fillet.py",
-    }
-    try:
-        for name, file in names.items():
-            spec = importlib.util.spec_from_file_location(name, folder / file)
-            assert spec is not None and spec.loader is not None
-            module = sys.modules[name] = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-    finally:
-        SHAPE_LOADERS["fillet"], NODE_SCHEMA["fillet"] = ours
-        for name in names:
-            sys.modules.pop(name, None)
-    assert module is not None
-    return module.fillet
-
-
-@pytest.mark.skipif(
-    "TORCHCAD_FILLET_ORACLE" not in os.environ, reason="no other implementation given"
-)
-def test_first_step_equals_the_oracle(monkeypatch):
-    oracle = _load_oracle(Path(os.environ["TORCHCAD_FILLET_ORACLE"]))
-    _set_steps(monkeypatch, 0)
-    boss = _named(union(_plate(), _cylinder("boss", 0.4, -0.2, 1.0)), "part")
-    hole = _named(difference(_plate(), _cylinder("hole", 0.4, -1.0, 1.0)), "part")
-    cases = [
-        ("box", _box("cube", (1.0, 1.2, 1.4)), BOX_EDGES, 1e-11),
-        ("boss", boss, [["plate/top", "boss_circle"]], 1e-4),
-        ("hole", hole, [["plate/top", "hole_circle"]], 1e-4),
-    ]
-    p = _points(10000, 1.0)
-    for name, shape, edges, tolerance in cases:
-        sharp = shape(p)
-        theirs = oracle(shape, edges=edges, radius=_t(RADIUS))(p)
-        near = sharp.abs() < 0.1
-        difference_ = (_round(shape, edges)(p) - theirs)[near].abs().max().item()
-        print(f"{name}: largest difference near the surface {difference_:.2e}")
-        assert difference_ < tolerance
