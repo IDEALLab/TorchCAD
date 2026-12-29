@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+- `CADProgram.compute_volume` and `CADProgram.compute_surface_area` take the mesh as an optional argument. Without a
+  mesh, they call `prog.mesh()` with its default settings and print a warning.
+- `CADProgram.mass_properties` takes the result of `prog.mesh()` as an optional first argument, `mesh_result`. It then
+  measures each massive part from the mesh of its output body. Each part that needs a mesh must be exactly one output
+  body, other programs raise an error. Without a mesh, it meshes each part internally, as before.
+
+### Changed
+
+- `shapes` is no longer the first positional argument of `CADProgram.mass_properties`. Pass it by name:
+  `prog.mass_properties(shapes=[...])`.
+
 ### Fixed
 
 - The `aero` extra requires `neuralfoil<0.4`. NeuralFoil 0.4 has a new model that the torch port does not read yet.
+- CST airfoils and wings build with parameters on MPS. They raised a float64 error before.
 
 ## 0.1.0
 

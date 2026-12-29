@@ -123,12 +123,15 @@ def _bernstein_coeffs(device, dtype) -> Tensor:
 def _section_grids(device) -> dict[torch.dtype, tuple[Tensor, Tensor]]:
     """Per float type the Bernstein coefficients and the warm-up search grid: the closest point search runs in the
     points' float type (float64 points: a float64 search), built once at shape build, not per call."""
+    dtypes = [torch.float32]
+    if torch.device(device).type != "mps":  # MPS has no float64
+        dtypes.append(torch.float64)
     return {
         dtype: (
             _bernstein_coeffs(device, dtype),
             _make_search_grid(_N_WARMUP_SAMPLES, device, dtype),
         )
-        for dtype in (torch.float32, torch.float64)
+        for dtype in dtypes
     }
 
 

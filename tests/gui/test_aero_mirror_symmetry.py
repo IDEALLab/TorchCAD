@@ -9,8 +9,8 @@ pytest.importorskip("torchcad.extralib.aero")
 
 from torchcad import CADProgram
 from torchcad.extralib.aero import (
+    assemble_surfaces,
     collect_wing_shapes,
-    solve_assembly_vlm,
 )
 from torchcad.gui.aero import (
     ASSEMBLY_BODY,
@@ -110,9 +110,8 @@ def _request() -> AeroRequest:
     )
 
 
-def _minimum_collocation_distance(result) -> float:
-    collocation = result.outputs["collocation"][0]
-    return float(torch.pdist(collocation).min())
+def _minimum_collocation_distance(outputs) -> float:
+    return float(torch.pdist(outputs["collocation"][0]).min())
 
 
 def test_pre_mirrored_exports_do_not_create_coincident_panels() -> None:
@@ -124,17 +123,13 @@ def test_pre_mirrored_exports_do_not_create_coincident_panels() -> None:
     assert old_symmetric == [True, True, True]
     assert inferred == [True, False, False]
 
-    old_result = solve_assembly_vlm(
-        prog,
-        velocity=40.0,
-        alpha_deg=5.0,
-        n_span=5,
-        n_chord=3,
-        symmetric=old_symmetric,
+    # Only the panels of the old setup: its matrix is singular, and some LAPACK builds refuse to solve it.
+    old_panels = assemble_surfaces(
+        prog, mode="vlm", n_span=5, n_chord=3, symmetric=old_symmetric
     )
     fixed_result = _solve_assembly(prog, _request())
-    old_min = _minimum_collocation_distance(old_result)
-    fixed_min = _minimum_collocation_distance(fixed_result)
+    old_min = _minimum_collocation_distance(old_panels["elements"])
+    fixed_min = _minimum_collocation_distance(fixed_result.outputs)
 
     assert old_min < 1e-6
     assert fixed_min > 1e-3

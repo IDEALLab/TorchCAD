@@ -205,3 +205,74 @@ def test_surface_area_differentiability():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ============================================================================
+# Test Optional Mesh Argument
+# ============================================================================
+
+
+def _load_coarse(name: str, tmp_path: Path) -> CADProgram:
+    """Load a test program with a coarse grid, so that the default mesh() is fast."""
+    text = Path(f"tests/programs/core/yaml/{name}").read_text()
+    assert "resolution: 512" in text
+    path = tmp_path / name
+    path.write_text(text.replace("resolution: 512", "resolution: 32"))
+    return CADProgram.load_from_yaml(path)
+
+
+def test_volume_without_mesh_warns_and_matches(tmp_path):
+    """compute_volume() runs mesh() with its defaults and warns."""
+    prog = _load_coarse("sphere.yaml", tmp_path)
+
+    with pytest.warns(UserWarning, match=r"compute_volume\(\) got no mesh"):
+        volume = prog.compute_volume()
+
+    assert torch.equal(volume, prog.compute_volume(prog.mesh()))
+
+
+def test_surface_area_without_mesh_warns_and_matches(tmp_path):
+    """compute_surface_area() runs mesh() with its defaults and warns."""
+    prog = _load_coarse("sphere.yaml", tmp_path)
+
+    with pytest.warns(UserWarning, match=r"compute_surface_area\(\) got no mesh"):
+        area, flux = prog.compute_surface_area(return_flux=True)
+
+    expected_area, expected_flux = prog.compute_surface_area(
+        prog.mesh(), return_flux=True
+    )
+    assert torch.equal(area, expected_area)
+    assert torch.equal(flux, expected_flux)
+
+
+def test_measures_with_mesh_do_not_warn(tmp_path, recwarn):
+    """A given mesh is used as before, with no warning."""
+    prog = _load_coarse("sphere.yaml", tmp_path)
+    mesh = prog.mesh()
+
+    prog.compute_volume(mesh)
+    prog.compute_surface_area(mesh)
+
+    assert not [w for w in recwarn if "got no mesh" in str(w.message)]
+
+
+def test_multi_body_volume_without_mesh(tmp_path):
+    """Without a mesh, a multi-body program returns one volume per body."""
+    prog = _load_coarse("multi_body_three.yaml", tmp_path)
+
+    with pytest.warns(UserWarning, match="got no mesh"):
+        volumes = prog.compute_volume()
+
+    assert set(volumes) == set(prog.mesh())
+    assert all(volume > 0 for volume in volumes.values())
+
+
+def test_2d_shape_without_mesh_raises():
+    """Without a mesh, a 2D shape still gets the 2D error."""
+    prog = CADProgram.load_from_yaml("tests/programs/core/yaml/circle.yaml")
+
+    with (
+        pytest.warns(UserWarning, match="got no mesh"),
+        pytest.raises(ValueError, match="Cannot compute volume for 2D shape"),
+    ):
+        prog.compute_volume()
