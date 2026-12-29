@@ -1005,6 +1005,33 @@ def test_radius_must_be_positive(radius):
         _round(_plate(), [["top", "left"]], radius)
 
 
+# ---- remembered results ----
+
+
+def test_remembered_results_change_no_value(monkeypatch):
+    part = _named(union(_plate(), _cylinder("boss", 0.4, -0.2, 1.0)), "part")
+    edges = [["plate/top", "boss_circle"], ["plate/top", "plate/right"]]
+    p = _points(5000, 1.0)
+    calls = []
+    inner = Tree._evaluate
+    monkeypatch.setattr(
+        Tree, "_evaluate", lambda *args: calls.append(0) or inner(*args)
+    )
+    remembered = _round(part, edges)(p)
+    with_memory = len(calls)
+
+    evaluate = Tree.evaluate
+
+    def forget(tree, *args):
+        tree._evaluated.clear()
+        return evaluate(tree, *args)
+
+    monkeypatch.setattr(Tree, "evaluate", forget)
+    calls.clear()
+    assert torch.equal(_round(part, edges)(p), remembered)
+    assert with_memory < len(calls)
+
+
 # ---- another implementation ----
 
 

@@ -75,7 +75,7 @@ class Node:
         return self.shape.op
 
 
-@dataclass
+@dataclass(frozen=True)
 class Ball:
     """A round edge (two faces) or corner (three faces) of a recorded shape: a ball that rolls along the faces.
 
@@ -181,6 +181,9 @@ def record_tree(shape: Shape, points: Tensor) -> "Tree":
 class Tree:
     """The recorded nodes of one evaluation.
 
+    evaluate remembers its results. So the nodes do not change after the record, and a ball does not change after it
+    is made (dataclasses.replace makes a new one).
+
     Attributes:
         nodes: Path -> Node, in call order. The first one is the top.
         points: [B, N, 3] the points the top received.
@@ -190,6 +193,7 @@ class Tree:
         self.nodes = nodes
         self.points = points
         self.top = next(iter(nodes))
+        self._evaluated: dict = {}
         self._frames: dict[str | None, Affine] = {}
 
     def value(self, path: str) -> Tensor:
@@ -479,6 +483,23 @@ class Tree:
             [B, N] tensor, or +-math.inf if nothing bounds the value.
         """
         path = self.top if path is None else path
+        changed = {k: v for k, v in changed.items() if is_inside(k, path)}
+        balls = [ball for ball in balls if is_inside(ball.node, path)]
+        changes = tuple(
+            (k, v if _is_infinite(v) else id(v))
+            for k, v in sorted(changed.items(), key=lambda c: c[0])
+        )
+        key = (path, changes, tuple(map(id, balls)))
+        if key not in self._evaluated:
+            # the inputs are kept too: an id is only unique while its object lives
+            self._evaluated[key] = (
+                self._evaluate(changed, balls, path),
+                changed,
+                balls,
+            )
+        return self._evaluated[key][0]
+
+    def _evaluate(self, changed, balls, path):
         if path in changed:
             return changed[path]
         node = self.nodes[path]
