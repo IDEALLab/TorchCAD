@@ -1,8 +1,8 @@
 """The numbers in the fillet PR: speed of sharp against fillet, and gradient errors. Temporary, remove before the merge.
 
-usage: python scripts/tmp_fillet_checks.py [speed] [gradients]     (both if none is given)
+usage: python scripts/tmp_fillet_checks.py [speed] [gradients] [accuracy]     (all if none is given)
 
-speed runs on CUDA. gradients runs on the CPU in float64.
+speed runs on CUDA. gradients and accuracy run on the CPU in float64.
 """
 
 import statistics
@@ -192,16 +192,17 @@ START = TILTED_HOLE["params"]
 
 
 def hole_program(
-    values: dict, dtype=torch.float64, grad: bool = False
+    values: dict, dtype=torch.float64, grad: bool = False, config: dict = TILTED_HOLE
 ) -> tuple[CADProgram, dict]:
     params = {
         n: torch.tensor([[values[n]]], dtype=dtype).requires_grad_(grad) for n in NAMES
     }
-    return load(TILTED_HOLE, "cpu").with_params(**params), params
+    return load(config, "cpu").with_params(**params), params
 
 
-def field(values: dict, points: Tensor) -> Tensor:
-    return hole_program(values)[0](points[None], backend="eager").reshape(-1)
+def field(values: dict, points: Tensor, config: dict = TILTED_HOLE) -> Tensor:
+    program = hole_program(values, config=config)[0]
+    return program(points[None], backend="eager").reshape(-1)
 
 
 def central_difference(name: str, points: Tensor) -> Tensor:
@@ -267,9 +268,42 @@ def gradients() -> None:
     vertex_gradients()
 
 
+# ---- accuracy on curved faces ----
+
+
+def accuracy() -> None:
+    """Surface error on a tilted hole, in percent of the ball radius: the first step alone and the default steps
+    against 12 steps."""
+    module = sys.modules["torchcad.stdlib.operations.fillet"]
+    default = module.CURVED_STEPS
+    torch.manual_seed(0)
+    # a plate large enough that the whole rim lies on it at 45 degrees
+    plate = {"type": "box", "size": [4.0, 4.0, 0.8], "center": [0, 0, -0.4]}
+    config = {**TILTED_HOLE, "shapes": {**TILTED_HOLE["shapes"], "plate": plate}}
+    box = torch.tensor([3.0, 3.0, 0.8])
+    points = (torch.rand(1_000_000, 3, dtype=torch.float64) - 0.5) * box
+    values = {"r": 0.2, "hole": 0.4}
+    print(f"{'tilt':>5s} {'one step':>10s} {'default':>10s}   [% of the ball radius]")
+    for tilt in (0.0, 5.0, 15.0, 30.0, 45.0):
+        out = {}
+        for steps in (0, default, 12):
+            module.CURVED_STEPS = steps
+            with torch.no_grad():
+                out[steps] = field({**values, "tilt": tilt}, points, config)
+        module.CURVED_STEPS = default
+        near = out[12].abs() < 0.01 * values["r"]  # at the surface
+        errors = [
+            100 * (out[k] - out[12])[near].abs().max().item() / values["r"]
+            for k in (0, default)
+        ]
+        print(f"{tilt:5.0f} {errors[0]:10.4f} {errors[1]:10.4f}")
+
+
 if __name__ == "__main__":
-    parts = sys.argv[1:] or ["speed", "gradients"]
+    parts = sys.argv[1:] or ["speed", "gradients", "accuracy"]
     if "speed" in parts:
         speed()
     if "gradients" in parts:
         gradients()
+    if "accuracy" in parts:
+        accuracy()
