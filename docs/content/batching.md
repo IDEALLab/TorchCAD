@@ -41,6 +41,7 @@ bounds:
 | `revolve` | `start_angle`, `end_angle`: `[B, 1]` |
 | `blend_union` | `k` or `radius`: float or `[B, 1]` |
 | `smooth_intersection`, `smooth_difference` | `k`: float or `[B, 1]` |
+| `fillet` | `radius` `[B, 1]` |
 
 All shapes of a boolean operation must have the same batch size.
 
