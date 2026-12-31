@@ -4,6 +4,7 @@ Run with: python -m pytest tests/compiler/test_point_gradient.py -v
 """
 
 import copy
+import math
 import sys
 
 import pytest
@@ -231,6 +232,62 @@ def test_edit_of_a_fillet_keeps_the_params_of_its_shape(
     (out,) = interp.run(reused.lowered.tape, p, reused.param_buffer(values)).values()
     (eager,) = body_outputs(second, p, values).values()
     _close(out, eager)
+
+
+ROD = {
+    "plate": BRACKET["plate"],
+    "disk": BRACKET["disk"],
+    "rod": {"type": "extrude", "shape": "disk", "axis": "z", "min": -0.9, "max": 0.9},
+    "tilted": {"type": "rotate", "shape": "rod", "axis": "y", "angle": "$tilt"},
+    "round": {
+        "type": "fillet",
+        "shape": "sharp",
+        "edges": [["plate/top", "disk"]],
+        "radius": "$r",
+    },
+    "part": {"type": "translate", "shape": "round", "offset": ["$move", 0.0, 0.0]},
+}
+ON_AXIS = {
+    "post": {"sharp": {"type": "union", "shapes": ["plate", "tilted"]}},
+    "hole": {"sharp": {"type": "difference", "shapes": ["plate", "tilted"]}},
+}
+
+
+@pytest.mark.parametrize("tilt", [0.0, 0.5], ids=["square", "tilted"])
+@pytest.mark.parametrize("kind", ON_AXIS)
+def test_gradients_are_finite_on_the_axis_of_a_cylinder(kind: str, tilt: float) -> None:
+    """A cylinder has no normal on its axis. The gradients there are finite, in the points and in every param (also
+    the offset of a translate above the fillet), and the tape gives those of eager."""
+    params = {"r": 0.1, "boss": 0.25, "tilt": tilt, "move": 0.0}
+    prog = program({**ROD, **ON_AXIS[kind]}, params)
+    along = torch.tensor([[0.0], [0.2], [0.3]], dtype=DTYPE)
+    axis = torch.tensor([[math.sin(tilt), 0.0, math.cos(tilt)]], dtype=DTYPE)
+    points = torch.cat([along * axis, _points(20)])
+
+    p = points.clone().requires_grad_()
+    inputs = {
+        k: torch.tensor([[v]], dtype=DTYPE, requires_grad=True)
+        for k, v in params.items()
+    }
+    (eager,) = body_outputs(prog, p, inputs).values()
+    p_grad, *param_grads = torch.autograd.grad(eager.sum(), [p, *inputs.values()])
+    assert p_grad.isfinite().all()
+    assert all(grad.isfinite().all() for grad in param_grads)
+
+    incremental.clear()
+    compiled = compile_program(prog, "cpu", DTYPE)
+    weights = torch.ones(1, len(points), dtype=DTYPE)
+    grads = interp.run(
+        vjp(compiled.lowered.tape), points, compiled.param_buffer(), [weights]
+    )
+    for a in range(3):
+        torch.testing.assert_close(
+            grads[f"grad_point{a}"][0], p_grad[:, a], rtol=0, atol=1e-10
+        )
+    for name, grad in zip(inputs, param_grads):
+        (slot,) = compiled.lowered.param_slots[name]
+        row = grads[f"grad_param{slot}"].sum(1, keepdim=True)
+        torch.testing.assert_close(row, grad, rtol=1e-10, atol=1e-10)
 
 
 def test_face_with_a_solver_loop_uses_differences(

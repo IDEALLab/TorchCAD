@@ -18,6 +18,7 @@ from torchcad.core import Shape, node_call_hook
 from torchcad.frames import Affine, compose_frame
 from torchcad.stdlib.operations.revolve import FAR_BELOW
 from torchcad.utils.iteration import watch_iterations
+from torchcad.utils.norm import vector_length
 
 # value = min over the children
 MIN_OPS = {"union"}
@@ -637,7 +638,7 @@ def _box_value(node: Node, values: list[Tensor | float]) -> Tensor | float:
         return inside
     like = torch.zeros_like(inside)
     outside = torch.stack([like + v for v in per_axis], dim=-1).clamp(min=0)
-    return torch.where(inside > 0, outside.norm(dim=-1), inside)
+    return torch.where(inside > 0, vector_length(outside), inside)
 
 
 def _child_sign(node: Node, child: str) -> float:
