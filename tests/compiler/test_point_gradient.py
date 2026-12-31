@@ -199,6 +199,40 @@ def test_incremental_trace_with_markers(
     assert reused.instrs == fresh.instrs and reused.outputs == fresh.outputs
 
 
+def test_edit_of_a_fillet_keeps_the_params_of_its_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the fillet changes: its reused shape still reads its params (the fillet evaluates it again)."""
+    shapes = {
+        "disk": BRACKET["disk"],
+        "boss": {**BRACKET["boss"], "max": "$h"},
+        "part": {
+            "type": "fillet",
+            "shape": "boss",
+            "edges": [["disk", "boss/end"]],
+            "radius": 0.1,
+        },
+    }
+    params = {"boss": 0.25, "h": 0.7}
+    first = program(shapes, params)
+    second = program({**shapes, "part": {**shapes["part"], "radius": 0.12}}, params)
+    incremental.clear()
+    monkeypatch.setenv(incremental.ENV, "1")
+    compile_program(first, "cpu", DTYPE)
+    before = incremental.STATS.copy()
+    reused = compile_program(second, "cpu", DTYPE)
+    assert incremental.STATS["build_hit"] > before["build_hit"]  # the boss is reused
+    monkeypatch.setenv(incremental.ENV, "0")
+    fresh = compile_program(second, "cpu", DTYPE).lowered.tape
+    assert reused.lowered.tape.instrs == fresh.instrs
+    # a lower boss: the field above it changes
+    p = torch.tensor([[0.0, 0.1, 0.6]], dtype=DTYPE)
+    values = {**reused.defaults, "h": torch.tensor([[0.5]], dtype=DTYPE)}
+    (out,) = interp.run(reused.lowered.tape, p, reused.param_buffer(values)).values()
+    (eager,) = body_outputs(second, p, values).values()
+    _close(out, eager)
+
+
 def test_face_with_a_solver_loop_uses_differences(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

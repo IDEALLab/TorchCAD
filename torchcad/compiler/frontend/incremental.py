@@ -883,10 +883,8 @@ def _walk_builds(frag: Fragment) -> list[Fragment]:
 
 
 def _captured(shape) -> list[Tensor]:
-    """Tensors a Shape (or a program-level cache dict) holds (closures, attributes, containers), not looking into
-    other Shapes."""
-    from torchcad.core import Shape
-
+    """Tensors a Shape (or a program-level cache dict) holds (closures, attributes, containers), and those of the
+    Shapes inside it. An op can evaluate a Shape inside it again at other points (fillet), and then reads them."""
     out: list[Tensor] = []
     seen: set[int] = set()
     stack = [shape if isinstance(shape, dict) else vars(shape)]
@@ -900,7 +898,6 @@ def _captured(shape) -> list[Tensor]:
         elif isinstance(
             obj,
             (
-                Shape,
                 str,
                 bytes,
                 int,
