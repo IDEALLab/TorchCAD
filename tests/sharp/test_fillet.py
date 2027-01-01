@@ -79,6 +79,29 @@ def test_one_box_edge():
     assert (x[:, 0] - 0.35).abs().max() < 1e-7 and (x[:, 2] - 0.5).abs().max() < 1e-7
 
 
+def test_two_edges_with_their_own_radius():
+    """Two groups: each round edge has its seams a radius of its own from the sharp edge."""
+    groups = [
+        {"edges": [["top", "right"]], "radius": 0.15},
+        {"edges": [["bottom", "left"]], "radius": 0.3},
+    ]
+    part = {"type": "fillet", "shape": "cube", "groups": groups}
+    result, error = _mesh({**CUBE, "part": part})
+    labels = result.labels[0]
+    names = labels.face_names
+    assert error < 1e-9
+    assert {"body[right,top]", "body[bottom,left]"} <= _used(labels)
+    pairs = [set(pair) for pair in labels.curve_faces.tolist()]
+    for ball, face, x in [
+        ("body[right,top]", "cube/top", 0.35),
+        ("body[bottom,left]", "cube/bottom", -0.2),
+    ]:
+        k = pairs.index({names.index(ball), names.index(face)})
+        seg = labels.seg[labels.curve_offsets[k] : labels.curve_offsets[k + 1]]
+        seam: Tensor = result.vertices[0][seg.reshape(-1)]
+        assert (seam[:, 0] - x).abs().max() < 1e-7
+
+
 @pytest.mark.parametrize(
     "scene, parts", [("one box edge", 1), ("three edges at a corner", 4)]
 )

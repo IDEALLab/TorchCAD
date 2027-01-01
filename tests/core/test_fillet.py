@@ -602,7 +602,7 @@ def test_leaning_wall_keeps_its_solid(angle):
     p = _points(20000, 0.4, (0.5, 0.0, 0.1))
     tree = record_tree(part, p[None])
     module = sys.modules["torchcad.stdlib.operations.fillet"]
-    balls = module._balls(tree, edges, _t(RADIUS))
+    balls = module._balls(tree, [(edges, _t(RADIUS))])
     plain = module._round_edges(tree, [replace(ball, limits={}) for ball in balls])
     assert torch.equal(out(p) < 0, plain < 0)
     assert (out(p) <= plain + 1e-12).all()

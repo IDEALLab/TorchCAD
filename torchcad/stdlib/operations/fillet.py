@@ -24,13 +24,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import cache, cached_property
 from itertools import combinations
+from typing import Any
 
 import torch
 from torch import Tensor
 
 from torchcad.core import FilletTap, Shape, TapInfo, recording_taps
 from torchcad.datum import reject_solid_bound_datums
-from torchcad.loader import loadable_shape
+from torchcad.loader import LoadContext, loadable_shape
 from torchcad.stdlib.face_tree import (
     Ball,
     Tree,
@@ -44,6 +45,7 @@ from torchcad.stdlib.operations.revolve import FAR_BELOW
 from torchcad.utils import validate_tensor
 from torchcad.utils.iteration import is_marking
 from torchcad.utils.point_gradient import point_gradient
+from torchcad.utils.utils import tensorify_shape_def
 
 DATUM_POLICY = "propagate"
 """Geometry doesn't move (only the edges change): copy datums unchanged. Solid-bound datums are rejected, as in shell."""
@@ -75,14 +77,34 @@ REACH = 4.0
 NO_LOSS = -1.0
 
 
-@loadable_shape(raw_expr_args=("edges",))
-def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
+def _load_groups(groups: Any, ctx: LoadContext) -> Any:
+    """The groups of a shape def, with radii that are numbers as [B, 1] tensors."""
+    if not isinstance(groups, list):
+        return groups  # fillet raises the error
+    return [
+        tensorify_shape_def(group, ctx.batch_size, ctx.device)
+        if isinstance(group, dict)
+        else group
+        for group in groups
+    ]
+
+
+@loadable_shape(raw_expr_args=("edges",), deserialize_args={"groups": _load_groups})
+def fillet(
+    shape: Shape,
+    edges: list[list[str]] | None = None,
+    radius: Tensor | None = None,
+    groups: list[dict[str, Any]] | None = None,
+) -> Shape:
     """
     Round edges with a rolling ball: outside edges lose material, inside edges gain it.
 
     The ball touches both faces of the edge. Where three given edges meet in a corner of three faces, a ball that
     touches all three rounds the corner. An edge that does not exist at the current parameters changes nothing. An edge
     where the ball does not fit (the rim of a pin thinner than the radius) stays sharp. Neither is an error.
+
+    For more than one radius, give `groups` instead of `edges` and `radius`. Every group has its own ball. Where three
+    round edges meet in a corner, they must be in one group: a corner between different radii is not supported.
 
     More than a few radii away from the round edges, the field is that of the sharp shape. Where two bodies touch or
     overlap next to a round edge, it is also better than the sharp one inside: their hidden faces do not count.
@@ -93,13 +115,15 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
             [plate/top, boss_circle]. Every curve where the two faces meet is rounded. A node that is called twice
             (path p and p#2) is meant with all its calls: p/right names both.
         radius: [B, 1] radius of the ball.
+        groups: Instead of edges and radius: a list of {"edges": ..., "radius": ...}, one per radius.
 
     Returns:
         The shape with round edges.
 
     Raises:
         ValueError: If an edge is not a pair of two faces, radius is not positive, or (on the first call) a face
-            name matches no face or several.
+            name matches no face or several, an edge is in two groups, or three edges of different groups meet in a
+            corner.
         NotImplementedError: On the first call, if an op between a face and `shape` has no rule for single faces
             (e.g. shell, blend_union, the sides of a revolve or a loft, another fillet).
 
@@ -107,9 +131,11 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
         >>> cube = box(size=torch.tensor([[1.0, 1.0, 1.0]]))
         >>> rounded = fillet(cube, edges=[["top", "right"]], radius=torch.tensor([[0.1]]))
     """
-    _check_edges(edges)
-    validate_tensor(radius, vec_size=1, name="radius")
-    validate_positive(radius, [shape], "fillet", "edges", "radius")
+    rounds = _rounds(edges, radius, groups)
+    for group_edges, group_radius in rounds:
+        _check_edges(group_edges)
+        validate_tensor(group_radius, vec_size=1, name="radius")
+        validate_positive(group_radius, [shape], "fillet", "edges", "radius")
     reject_solid_bound_datums(shape.datums, "fillet")
 
     if shape.name is None:
@@ -120,8 +146,8 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
         """Evaluate the filleted shape: [B, N, 3] -> [B, N]"""
         tree = record_tree(shape, p)
         if recording_taps.get():
-            return _record_faces(tree, edges, radius, p)
-        return _round_edges(tree, _balls(tree, edges, radius))
+            return _record_faces(tree, rounds, p)
+        return _round_edges(tree, _balls(tree, rounds))
 
     return Shape(
         sdf_fn,
@@ -130,6 +156,31 @@ def fillet(shape: Shape, edges: list[list[str]], radius: Tensor) -> Shape:
         device=shape.device,
         datums=dict(shape.datums),
     )
+
+
+Rounds = list[tuple[list[list[str]], Tensor]]
+"""The edges to round: (pairs of face names, [B, 1] radius of their ball) per group."""
+
+
+def _rounds(
+    edges: list[list[str]] | None, radius: Tensor | None, groups: Any
+) -> Rounds:
+    """The groups of a fillet from either form of its arguments. Raise a ValueError unless exactly one is given."""
+    example = "Example: groups: [{edges: [[plate/top, plate/right]], radius: 0.1}]"
+    if groups is None:
+        if edges is None or radius is None:
+            raise ValueError("fillet requires edges and radius, or groups")
+        return [(edges, radius)]
+    if edges is not None or radius is not None:
+        raise ValueError("fillet takes edges and radius, or groups, not both")
+    if not isinstance(groups, (list, tuple)) or not groups:
+        raise ValueError(f"fillet requires a list of groups, got {groups!r}. {example}")
+    for group in groups:
+        if not isinstance(group, dict) or set(group) != {"edges", "radius"}:
+            raise ValueError(
+                f"a fillet group has edges and a radius, got {group!r}. {example}"
+            )
+    return [(group["edges"], group["radius"]) for group in groups]
 
 
 def _check_edges(edges: list[list[str]]) -> None:
@@ -149,38 +200,55 @@ def _check_edges(edges: list[list[str]]) -> None:
             )
 
 
-def _balls(tree: Tree, edges: list[list[str]], radius: Tensor) -> list[Ball]:
+def _balls(tree: Tree, rounds: Rounds) -> list[Ball]:
     """The balls of the round edges and corners at the recorded points.
 
     Args:
         tree: The recorded shape.
-        edges: Pairs of face names.
-        radius: [B, 1] radius of the ball.
+        rounds: The edges to round, per group.
 
     Returns:
         One Ball per edge and corner, sorted by their faces.
     """
-    faces: dict[str, _Face] = {}
-    return _with_bounds(
-        tree, _unbounded_balls(tree, edges, radius, faces), radius, faces
-    )
+    faces: _Faces = {}
+    return _with_bounds(tree, _unbounded_balls(tree, rounds, faces), faces)
 
 
-def _unbounded_balls(
-    tree: Tree, edges: list[list[str]], radius: Tensor, faces: "dict[str, _Face]"
-) -> list[Ball]:
+def _unbounded_balls(tree: Tree, rounds: Rounds, faces: "_Faces") -> list[Ball]:
     """The balls without what bounds them (Ball.room, Ball.limits): enough for the round faces and their seams.
 
     Args:
         tree: The recorded shape.
-        edges: Pairs of face names.
-        radius: [B, 1] radius of the ball.
-        faces: Name -> face. The touched faces are added.
+        rounds: The edges to round, per group.
+        faces: Group -> name -> face. The touched faces are added.
 
     Returns:
         One Ball per edge and corner, sorted by their faces.
     """
-    outside, inside = _ball_groups(tree, edges)
+    balls: list[Ball] = []
+    touched = _ball_groups(tree, [edges for edges, _ in rounds])
+    for index, ((_, radius), kinds) in enumerate(zip(rounds, touched)):
+        own = faces.setdefault(index, {})
+        for ball in _group_balls(tree, kinds, radius, own):
+            balls.append(replace(ball, radius=radius, group=index))
+    return sorted(balls, key=lambda ball: ball.faces)
+
+
+def _group_balls(
+    tree: Tree, kinds: "_Kinds", radius: Tensor, faces: "dict[str, _Face]"
+) -> list[Ball]:
+    """The balls of one group, without bounds.
+
+    Args:
+        tree: The recorded shape.
+        kinds: The faces each ball of the group touches (_ball_groups).
+        radius: [B, 1] radius of the ball.
+        faces: Name -> face of this group. The touched faces are added.
+
+    Returns:
+        One Ball per edge and corner, sorted by their faces.
+    """
+    outside, inside = kinds
     for name in sorted({face for group in outside + inside for face in group}):
         faces[name] = _Face(tree, name, radius)
     balls = []
@@ -201,19 +269,17 @@ def _unbounded_balls(
     return balls
 
 
-def _with_bounds(
-    tree: Tree, balls: list[Ball], radius: Tensor, faces: "dict[str, _Face]"
-) -> list[Ball]:
+def _with_bounds(tree: Tree, balls: list[Ball], all_faces: "_Faces") -> list[Ball]:
     """The balls with Ball.room and Ball.limits.
 
     Args:
         tree: The recorded shape.
         balls: The balls of _unbounded_balls.
-        radius: [B, 1] radius of the ball.
-        faces: Name -> face. The faces that end a ball are added, as far as needed.
+        all_faces: Group -> name -> face. The faces that end a ball are added, as far as needed.
     """
     out = []
     for ball in balls:
+        radius, faces = ball.radius, all_faces[ball.group]
         limits, buried = _limits(tree, ball.faces, ball.node, ball.side, radius, faces)
         room = _room(tree, ball.faces, ball.node, ball.side, radius, buried)
         if limits:
@@ -366,18 +432,54 @@ def _round_edges(tree: Tree, balls: list[Ball]) -> Tensor:
     return torch.clamp(cut + (filled - sharp), min=filled, max=cut)
 
 
-def _ball_groups(
-    tree: Tree, edges: list[list[str]]
-) -> tuple[list[tuple[str, ...]], list[tuple[str, ...]]]:
+_Kinds = tuple[list[tuple[str, ...]], list[tuple[str, ...]]]
+"""(faces of the outside balls, faces of the inside balls), as face paths."""
+
+
+def _ball_groups(tree: Tree, groups: list[list[list[str]]]) -> list[_Kinds]:
     """The faces each ball touches: two per edge, three per corner where three edges of one kind meet.
 
     Args:
         tree: The recorded shape.
-        edges: Pairs of face names.
+        groups: Pairs of face names, per group.
 
     Returns:
-        (groups of outside edges and corners, groups of inside edges and corners), as face paths.
+        Per group, the faces of its edges and corners.
+
+    Raises:
+        ValueError: An edge is in two groups, or three edges that meet in a corner are not in one group.
     """
+    pairs = [_edge_pairs(tree, edges) for edges in groups]
+    for kind in (0, 1):
+        owner: dict[tuple[str, ...], int] = {}
+        for index, kinds in enumerate(pairs):
+            for pair in kinds[kind]:
+                if owner.setdefault(pair, index) != index:
+                    raise ValueError(
+                        f"the fillet edge {list(pair)} is in two groups: an edge has one radius"
+                    )
+        for corner in _corners(list(owner)):
+            if len({owner[pair] for pair in combinations(corner, 2)}) > 1:
+                raise ValueError(
+                    f"the faces {list(corner)} meet in a corner, and their three edges are in different fillet "
+                    "groups: a corner between different radii is not supported. Put the three edges in one group, or "
+                    "leave one of them sharp."
+                )
+    return [(out + _corners(out), ins + _corners(ins)) for out, ins in pairs]
+
+
+def _corners(pairs: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
+    """The triples of faces of which every pair is in pairs: the corners where three round edges meet."""
+    names = sorted({face for pair in pairs for face in pair})
+    return [
+        corner
+        for corner in combinations(names, 3)
+        if all(pair in pairs for pair in combinations(corner, 2))
+    ]
+
+
+def _edge_pairs(tree: Tree, edges: list[list[str]]) -> _Kinds:
+    """The pairs of faces of the given edges: (outside edges, inside edges)."""
     outside: list[tuple[str, ...]] = []
     inside: list[tuple[str, ...]] = []
     for edge in edges:
@@ -391,14 +493,11 @@ def _ball_groups(
             pairs = outside if tree.is_outside_edge(first, second) else inside
             if (first, second) not in pairs:
                 pairs.append((first, second))
-    for pairs in (outside, inside):
-        names = sorted({face for pair in pairs for face in pair})
-        pairs += [
-            corner
-            for corner in combinations(names, 3)
-            if all(pair in pairs for pair in combinations(corner, 2))
-        ]
     return outside, inside
+
+
+_Faces = dict[int, dict[str, "_Face"]]
+"""Group -> name -> face."""
 
 
 class _Face:
@@ -670,28 +769,25 @@ def _dot(a: Tensor, b: Tensor) -> Tensor:
 # ---- faces and margins for taps ----
 
 
-def _record_faces(
-    tree: Tree, edges: list[list[str]], radius: Tensor, points: Tensor
-) -> Tensor:
+def _record_faces(tree: Tree, rounds: Rounds, points: Tensor) -> Tensor:
     """The filleted value, with the round faces and what the margins read called as named nodes (see the module
     docstring).
 
     Args:
         tree: The recorded shape.
-        edges: Pairs of face names.
-        radius: [B, 1] radius of the ball.
+        rounds: The edges to round, per group.
         points: The points the fillet received.
 
     Returns:
         [B, N] the value (zeros if the recorder skips it: nobody reads it).
     """
-    faces: dict[str, _Face] = {}
-    balls = _unbounded_balls(tree, edges, radius, faces)
+    faces: _Faces = {}
+    balls = _unbounded_balls(tree, rounds, faces)
 
     @cache
     def bounded() -> list[Ball]:
         """The balls with their bounds. The round faces do not read them, only the value and the margins."""
-        return _with_bounds(tree, balls, radius, faces)
+        return _with_bounds(tree, balls, faces)
 
     def call(tap: FilletTap, field) -> Tensor:
         """One named node. Its field runs only if the recorder asks for the node."""

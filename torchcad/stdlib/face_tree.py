@@ -102,6 +102,8 @@ class Ball:
     node: str
     room: Tensor | float
     limits: dict[str, dict[str, Tensor]] = field(default_factory=dict)
+    radius: Tensor | None = None
+    group: int = 0
 
 
 def same_face(path: str) -> str:

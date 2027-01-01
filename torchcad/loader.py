@@ -580,7 +580,9 @@ def _eval_param_expr(expr: str, params: dict):
     return _eval_node(tree)
 
 
-def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
+def substitute_params(
+    obj: Any, params: dict[str, Any], keep: tuple[str, ...] = ()
+) -> Any:
     """
     Recursively substitute $param_name with values from params dict.
 
@@ -592,6 +594,7 @@ def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
     Args:
         obj: The object to process (can be dict, list, str, or primitive)
         params: Dictionary mapping parameter names to values
+        keep: Dict keys, at any depth, whose values stay as they are (runtime expressions, face names)
 
     Returns:
         Object with all $param references replaced by their values
@@ -624,11 +627,14 @@ def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
         return obj
 
     if isinstance(obj, list):
-        return [substitute_params(item, params) for item in obj]
+        return [substitute_params(item, params, keep) for item in obj]
 
     if isinstance(obj, dict):
         # Make a copy to avoid modifying the original
-        return {k: substitute_params(v, params) for k, v in obj.items()}
+        return {
+            k: v if k in keep else substitute_params(v, params, keep)
+            for k, v in obj.items()
+        }
 
     # Numbers, bools, None - return as-is
     return obj
