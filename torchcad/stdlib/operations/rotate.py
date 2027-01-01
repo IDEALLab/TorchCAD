@@ -149,7 +149,7 @@ def rotate(
         datums=result_datums,
     )
     result.point_map = point_map
-    result.tap_info = TapInfo(similarity=True)
+    result.tap_info = TapInfo(similarity=True, axis_index="xyz".index(axis))
     return result
 
 

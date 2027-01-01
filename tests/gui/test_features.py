@@ -16,7 +16,9 @@ from torchcad.gui.mesher import (
     MeshRequest,
     MeshResultMsg,
     _process_request_in_child,
+    face_kinds,
 )
+from torchcad.program import CADProgram
 
 BOX_YAML = """\
 bounds:
@@ -94,6 +96,27 @@ def test_child_feature_pass_sends_labels(box_result: MeshResultMsg) -> None:
     assert np.unique(np.asarray(faces)).size == len(verts)  # no unused nodes
 
 
+def test_kind_of_a_round_edge_is_fillet() -> None:
+    config = {
+        "bounds": {**{axis: [-1, 1] for axis in "xyz"}, "batch_size": 1},
+        "shapes": {
+            "block": {"type": "box", "size": [1, 1, 1], "center": [0, 0, 0]},
+            "part": {
+                "type": "fillet",
+                "shape": "block",
+                "edges": [["top", "right"]],
+                "radius": 0.1,
+            },
+        },
+        "output": "part",
+    }
+    config["bounds"]["resolution"] = 32
+    names = ["block/top", "part[top,right]", "part[right,top]", "ball|a|b"]
+    kinds = face_kinds(CADProgram(config, {}), None, names, "cpu")
+    assert kinds[0] == "flat" and "fillet" in kinds[1:3]
+    assert kinds[3] == "blend sub-face"
+
+
 def test_describe_and_yaml_lines(box_result: MeshResultMsg) -> None:
     assert box_result.labels is not None
     labels = box_result.labels["body"]
@@ -108,6 +131,7 @@ def test_describe_and_yaml_lines(box_result: MeshResultMsg) -> None:
     assert features.yaml_node_lines(BOX_YAML, "body/cut/top") == (8, 11)
     assert features.yaml_node_lines(BOX_YAML, "body/block/top") == (7, 7)
     assert features.yaml_node_lines(BOX_YAML, "body|top|front") == (12, 14)
+    assert features.yaml_node_lines(BOX_YAML, "body[top,front]") == (12, 14)
     assert features.yaml_node_lines(BOX_YAML, "nothing/here") is None
 
 

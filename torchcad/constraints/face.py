@@ -251,7 +251,10 @@ def corners(prog: CADProgram) -> Tensor:
 
 def resolve(table: taps.NodeTable, ref: str) -> str:
     """The path of a face reference: a full path, a node name used once, or the end of exactly one path
-    ("lens_seat/front": the face "front" of the node "lens_seat", in whatever body it is)."""
+    ("lens_seat/front": the face "front" of the node "lens_seat", in whatever body it is), or the name of a round edge
+    (taps.face_name)."""
+    if "|" in ref or ref.endswith("]"):
+        return table.resolve(ref)
     if ref in table.nodes or sum(n.name == ref for n in table.nodes.values()) == 1:
         return table.resolve(ref)
     found = [p for p in table.nodes if p.endswith("/" + ref)]
@@ -593,7 +596,9 @@ def terms(table: taps.NodeTable, path: str) -> list[Term]:
 
     As taps.node_margins: a blend node is a min with its radius, t = mine - sibling + radius (a child is the surface
     where the other is at least radius above it). A blend strip (the face is the blend node itself) has
-    |a - b| - radius <= 0, as two terms. A loft's profile faces have none.
+    |a - b| - radius <= 0, as two terms. A loft's profile faces have none. A fillet gives one term, what its round
+    edges take from the face (the tap "lost" of core.FilletTap). Where a round edge ends on the face and the face grows
+    past its own edge, the other terms still stop at that edge.
     """
     out = []
     own = table.nodes[table.resolve(path)]
@@ -604,6 +609,12 @@ def terms(table: taps.NodeTable, path: str) -> list[Term]:
         out += [Term(a, one, b, -one, -radius), Term(b, one, a, -one, -radius)]
     for node, child in taps.path_nodes(table, path):
         if node.kind in taps.LOFT_KINDS:
+            continue
+        if node.kind in taps.FILLET_KINDS:
+            lost = taps.fillet_margins(table, node, own.path).lost
+            assert lost is not None, "face_kind refuses the round faces"
+            one = torch.tensor(1.0).double()
+            out.append(Term(lost, one, lost, 0 * one))
             continue
         offset: Tensor | float
         is_min, offset = node_is_min(node), 0.0

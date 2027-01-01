@@ -383,6 +383,59 @@ hollow:
 
 For an open shell, such as a box without a lid, cut away part of the wall with a `difference`.
 
+### fillet
+
+Round single edges with a rolling ball. An outside edge loses material, an inside edge gains it.
+
+```yaml
+rounded:
+  type: fillet
+  shape: bracket
+  edges:                # REQUIRED: pairs of faces
+    - [plate/top, boss_circle]
+    - [plate/top, plate/right]
+  radius: $r            # REQUIRED: radius of the ball, > 0
+```
+
+An edge is named by the two faces it lies between, and every curve where they meet is rounded. A face name is a path or
+the end of one, see [Face references](constraints.md#face-references). Where three listed edges meet in a corner, a ball
+rounds the corner.
+
+For more than one radius, give `groups` instead of `edges` and `radius`:
+
+```yaml
+rounded:
+  type: fillet
+  shape: bracket
+  groups:               # one ball per group
+    - edges: [[plate/top, boss_circle]]
+      radius: $foot
+    - edges: [[plate/top, plate/right], [plate/top, plate/back]]
+      radius: 0.05
+```
+
+An edge can be in one group only. Three edges that meet in a corner must be in one group: a corner between different
+radii raises a `ValueError`. To keep two radii there, leave one of the three edges sharp.
+
+All round edges together have the name of the fillet, `rounded`. One of them is `rounded[face_a,face_b]` and a corner is
+`rounded[face_a,face_b,face_c]`, with the face paths below `shape` in alphabetical order, here
+`rounded[plate/right,plate/top]`. The other faces keep their names.
+
+Limits:
+
+- The faces can be flat, cylinders or spheres. Other curved faces, such as a Bezier surface, are accepted, but the
+  accuracy there is not tested.
+- An edge at a face of a `blend_union`, `shell`, `loft`, `cst_airfoil_2d` or another `fillet`, or at the side of a
+  `revolve`, raises a `NotImplementedError`. So one `fillet` rounds all edges of a part, with `groups` if they have
+  different radii.
+- An edge that does not exist, or a cylinder edge where the ball does not fit, stays sharp without an error.
+- `feature_mesh` raises an error where an outside edge runs into an inside edge of the same fillet, such as a round
+  upright edge that ends in a round foot. `prog.mesh()` works.
+- More than about four radii away from an edge, the field is that of the sharp shape.
+- On a tilted cylinder the round surface is approximate. For a cylinder as thick as the ball, the error is about 0.4% of
+  `radius` at a tilt of 45 degrees and 2.5% at 60 degrees. For one twice as thick it is about a tenth of that.
+- A constraint cannot use a round face.
+
 ---
 
 ## Workplanes, Curves, and Bezier Surfaces

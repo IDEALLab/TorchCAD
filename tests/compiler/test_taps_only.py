@@ -2,7 +2,7 @@
 
 1. Every tappable node of three fixtures: pruned value, d/dpoints and d/dparams bit-identical to the full walk.
 2. Ancestors of a target are walked but not recorded. Walked nodes keep their paths (and #k).
-3. only=... raises while a compiler trace is active.
+3. only=... and margins=False raise while a compiler trace is active.
 """
 
 import pytest
@@ -87,11 +87,12 @@ def test_only_records_targets_and_below() -> None:
     assert set(rec.values) == below
 
 
-def test_only_raises_in_a_trace() -> None:
+@pytest.mark.parametrize("pruned", [{"only": ["x"]}, {"margins": False}])
+def test_only_raises_in_a_trace(pruned) -> None:
     prog = CADProgram.load_from_yaml(FIXTURES / "taps_small.yaml")
 
     def fn(points, params):
-        with taps.record(prog, only=["x"]):
+        with taps.record(prog, **pruned):
             return taps.body_outputs(prog, points, params)
 
     params = numeric_params(prog, "cpu", torch.float32)

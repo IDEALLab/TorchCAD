@@ -37,14 +37,42 @@ cache_hook: contextvars.ContextVar[Callable[..., dict] | None] = contextvars.Con
     "cache_hook", default=None
 )
 
+# True while taps are recorded (torchcad.compiler.taps.record). An op whose faces cost extra work (fillet) then calls
+# them as named nodes too. Else it computes only its value.
+recording_taps: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "recording_taps", default=False
+)
+
+
+@dataclass(frozen=True)
+class FilletTap:
+    """What a named node that a fillet calls holds. The faces are paths below the fillet node.
+
+    Attributes:
+        role: "face": the field of the round face, > 0 outside. "side": > 0 on the ball's side of the seam at
+            `touch`. "clash": > 0 where an outside and an inside edge overlap: the surface there is a mix of both that
+            no face describes. "margin": see taps.fillet_margins (of a round face, or of the unit `faces[0]`: a face or a node
+            the fillet cannot look into). "lost": the part of a unit's margin that comes from round edges. "value": the
+            fillet's own value again, so that a recorder that does not read it can skip its work.
+        faces: The faces the ball touches (sorted), or the unit. Empty for "clash" and "value".
+        touch: Role "side": the touched face that the ball leaves there.
+        beyond: Role "side": what lies past the seam: the other face (an edge), or the round edge of these two (a
+            corner).
+    """
+
+    role: str
+    faces: tuple[str, ...]
+    touch: str | None = None
+    beyond: tuple[str, ...] = ()
+
 
 @dataclass
 class TapInfo:
     """What named-node recording (torchcad.compiler.taps) reads off a Shape. A Shape without it is a plain node.
 
     Attributes:
-        face: Kind of face ("flat", "axial", "freeform"; a 2D edge: "straight", "round", "free"; a blend strip: "blend") if the
-            Shape is one face of a primitive or op (e.g. a box's top, an extrude's start cap).
+        face: Kind of face ("flat", "axial", "freeform"; a 2D edge: "straight", "round", "free"; a blend strip: "blend"; a round edge:
+            "fillet") if the Shape is one face of a primitive or op (e.g. a box's top, an extrude's start cap).
         kind: For a named node inside a primitive or op (e.g. a revolve's swept profile): how its value comes
             from its named children ("min", "max", "select", "loft_side", "blend_cubic", "blend_exp").
         is_min: kind "select" only: [B] bool, True where the node is a min of its children, else a max.
@@ -53,7 +81,11 @@ class TapInfo:
             scale): it keeps round faces round.
         axis: A node that declares the axis of its round faces (a circle, a revolve): () -> (point [B, 3],
             direction [B, 3]) in the points this Shape receives. Mapped to the world by taps.face_axis.
-        axis_index: The coordinate axis (0, 1, 2) that axis runs along, known when the Shape is built.
+        axis_index: The coordinate axis (0, 1, 2) that axis runs along, known when the Shape is built. Of a flat face:
+            the axis of its normal. Of a rotate around a coordinate axis: that axis.
+        outward: Of a flat face with an axis_index: 1.0 or -1.0, its normal's direction along that axis. None if it
+            depends on the parameters.
+        fillet: Nodes that a fillet calls only: what they hold.
     """
 
     face: str | None = None
@@ -63,6 +95,8 @@ class TapInfo:
     similarity: bool = False
     axis: Callable[[], tuple[Tensor, Tensor]] | None = None
     axis_index: int | None = None
+    outward: float | None = None
+    fillet: FilletTap | None = None
 
 
 class Shape:
@@ -130,6 +164,10 @@ class Shape:
         # Transforms: the map from this Shape's points to its child's points, made fresh from
         # the params on each call (torchcad.frames.Affine). None: not a transform.
         self.point_map: Callable[[], Affine] | None = None
+        # The op or primitive that made this Shape ("union", "box", ...) and its input Shapes, set by
+        # @loadable_shape. None: made in another way. Read by torchcad.stdlib.face_tree.
+        self.op: str | None = None
+        self.inputs: tuple[Shape, ...] = ()
         # SDF-invariant extras some builders attach (e.g. cable_path exposes its
         # sampled centerline). Dynamically set and never read by the SDF, so Any.
         self.centerline: Any = None

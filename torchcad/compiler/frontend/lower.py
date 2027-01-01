@@ -25,11 +25,17 @@ from torch.fx import Node
 
 from torchcad.compiler import softmax
 from torchcad.compiler.compile_env import paused_gc
-from torchcad.compiler.frontend import incremental, iterate_region, record
+from torchcad.compiler.frontend import (
+    gradient_region,
+    incremental,
+    iterate_region,
+    record,
+)
 from torchcad.compiler.frontend.record import TensorMeta, Trace
 from torchcad.compiler.ir import Instr, Tape, TapeBuilder, keep_outputs
 from torchcad.compiler.ops import INPUT_OPS, MAX_LOGSUMEXP, OPS, Imm
 from torchcad.utils.iteration import marked_iterations
+from torchcad.utils.point_gradient import grad_begin, grad_end
 
 aten = torch.ops.aten
 N_TRACE = 4099  # unusual point count: marks the point dim in traced shapes
@@ -697,6 +703,25 @@ def _expand(b, node, x, size, implicit=False):
     return np.broadcast_to(x, target)
 
 
+def _diag_embed(b, node, x, offset=0, dim1=-2, dim2=-1):
+    """x on the diagonal of new last two dims, zeros elsewhere (scale's point map)."""
+    if (offset, dim1, dim2) != (0, -2, -1):
+        raise NotImplementedError(
+            f"diag_embed(offset={offset}, dim1={dim1}, dim2={dim2})"
+        )
+    _check_not_point_dim(node, -1)
+    k = x.shape[-1]
+    out = np.full((*x.shape, k), b.const(0.0), dtype=object)
+    out[..., range(k), range(k)] = x
+    return out
+
+
+def _diagonal(b, node, x, offset=0, dim1=0, dim2=1):
+    _check_not_point_dim(node, dim1)
+    _check_not_point_dim(node, dim2)
+    return np.diagonal(x, offset, dim1, dim2)
+
+
 def _copy_(b, node, dst, src, non_blocking=False):
     # In-place: later users of dst (and of views into it) see the new values.
     dst[...] = np.broadcast_to(src, dst.shape)
@@ -947,6 +972,10 @@ RULES: dict[object, Callable] = {
     aten.select.int: _select,
     aten.slice.Tensor: _slice,
     aten.view.default: _view,
+    # numpy views, like torch
+    aten.transpose.int: lambda b, node, x, dim0, dim1: np.swapaxes(x, dim0, dim1),
+    aten.diagonal.default: _diagonal,
+    aten.diag_embed.default: _diag_embed,
     aten.linspace.default: _linspace,
     aten._to_copy.default: _to_copy,
     aten.stack.default: lambda b, node, xs, dim=0: np.stack(xs, axis=dim),
@@ -995,6 +1024,9 @@ RULES: dict[object, Callable] = {
     aten.copy_.default: _copy_,
     aten.fill_.Scalar: _fill_,
     operator.getitem: lambda b, node, x, i: x[i],
+    # markers of torchcad.utils.point_gradient
+    grad_begin._opoverload: gradient_region.begin,
+    grad_end._opoverload: gradient_region.end,
 }
 
 # More rules (pow, argmin, factories, sum and gather on top of _sum / _gather, ...) live in solver_rules.

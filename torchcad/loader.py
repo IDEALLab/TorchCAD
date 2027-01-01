@@ -403,6 +403,8 @@ def loadable_shape(
 ) -> Callable[[Callable[..., Shape]], Callable[..., Shape]]:
     """Register a shape factory so it can be loaded from a yaml file.
 
+    The Shapes it makes carry its name and their input Shapes (Shape.op, Shape.inputs).
+
     Args:
         feed_positionals_from: If specified, the value will be extracted from the
             shape def and passed as `*args` to the shape factory.
@@ -417,11 +419,20 @@ def loadable_shape(
             These are protected from YAML ``$param`` substitution.
     """
 
-    def decorator(shape_factory: Callable[..., Shape]) -> Callable[..., Shape]:
-        name = shape_factory.__name__
+    def decorator(make_shape: Callable[..., Shape]) -> Callable[..., Shape]:
+        name = make_shape.__name__
         args = ShapeFactoryArgs.from_signature(
-            shape_factory, feed_positionals_from=feed_positionals_from
+            make_shape, feed_positionals_from=feed_positionals_from
         )
+
+        @functools.wraps(make_shape)
+        def shape_factory(*args: Any, **kwargs: Any) -> Shape:
+            shape = make_shape(*args, **kwargs)
+            shape.op = name
+            values = [*args, *kwargs.values()]
+            shape.inputs = tuple(v for v in values if isinstance(v, Shape))
+            return shape
+
         node_schema = NodeSchema.from_shape_factory_args(args)
         SHAPE_LOADERS[name] = ShapeLoader(
             shape_factory,
@@ -569,7 +580,9 @@ def _eval_param_expr(expr: str, params: dict):
     return _eval_node(tree)
 
 
-def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
+def substitute_params(
+    obj: Any, params: dict[str, Any], keep: tuple[str, ...] = ()
+) -> Any:
     """
     Recursively substitute $param_name with values from params dict.
 
@@ -581,6 +594,7 @@ def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
     Args:
         obj: The object to process (can be dict, list, str, or primitive)
         params: Dictionary mapping parameter names to values
+        keep: Dict keys, at any depth, whose values stay as they are (runtime expressions, face names)
 
     Returns:
         Object with all $param references replaced by their values
@@ -613,11 +627,14 @@ def substitute_params(obj: Any, params: dict[str, Any]) -> Any:
         return obj
 
     if isinstance(obj, list):
-        return [substitute_params(item, params) for item in obj]
+        return [substitute_params(item, params, keep) for item in obj]
 
     if isinstance(obj, dict):
         # Make a copy to avoid modifying the original
-        return {k: substitute_params(v, params) for k, v in obj.items()}
+        return {
+            k: v if k in keep else substitute_params(v, params, keep)
+            for k, v in obj.items()
+        }
 
     # Numbers, bools, None - return as-is
     return obj

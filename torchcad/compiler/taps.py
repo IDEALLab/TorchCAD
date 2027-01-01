@@ -30,7 +30,13 @@ from torchcad.compiler.frontend.lower import Lowered, lower_fn
 from torchcad.compiler.ir import Tape, keep_outputs
 from torchcad.compiler.ops import INPUT_OPS
 from torchcad.compiler.program import CompiledProgram, body_outputs, numeric_params
-from torchcad.core import Shape, TapInfo, node_call_hook
+from torchcad.core import (
+    FilletTap,
+    Shape,
+    TapInfo,
+    node_call_hook,
+    recording_taps,
+)
 from torchcad.loader import load_yaml
 from torchcad.program import CADProgram, import_spec
 from torchcad.stdlib.primitives import FACE_NAMES
@@ -50,6 +56,12 @@ BLEND_KINDS = {"blend_cubic", "blend_exp"}
 SMOOTH_MAX_KINDS = {"smooth_intersection", "smooth_difference"}
 # (1 - t) start + t end of a loft's two profiles: its faces are the pairs (sharp.faces); no margin row
 LOFT_KINDS = {"loft_side"}
+# round single edges: the round faces are named nodes next to the shape, with the margins as taps (stdlib fillet)
+FILLET_KINDS = {"fillet"}
+# a named node that holds a part of a margin, no face
+MARGIN_KINDS = {"fillet_margin"}
+# FilletTap.role of the nodes that only a margin reads: each one folds the whole shape with every round edge again
+MARGIN_ROLES = {"margin", "lost", "clash"}
 # value = max over children (difference: children 1.. negated)
 MAX_KINDS = {
     "intersection",
@@ -76,6 +88,8 @@ FACE_TYPES = {
     # free: a 2D edge that is neither straight nor a circle. Extruded: freeform. Revolved: axial.
     "neural2d": "free",
     "bezier_halfplane": "free",
+    # all round edges and corners of the op together. Each one is a face of its own too (face_name).
+    "fillet": "fillet",
 }
 # 2D edge kind -> kind of the side face extrude makes of it
 EXTRUDED = {"round": "axial", "straight": "flat", "free": "freeform"}
@@ -114,12 +128,14 @@ class NodeInfo:
     affine: bool = False
     # ... that keeps angles for all params (TapInfo.similarity)
     similarity: bool = False
-    # the coordinate axis of its declared axis (TapInfo.axis_index), else None
+    # TapInfo.axis_index: the coordinate axis of its declared axis, its normal or its rotation, else None
     axis_index: int | None = None
     # SELECT_KINDS only: [B] bool, True where the node is a min
     is_min: Tensor | None = None
     # BLEND_KINDS only: [B] blend radius
     radius: Tensor | None = None
+    # nodes that a fillet calls next to its shape: what they hold
+    fillet: FilletTap | None = None
     tappable: bool = True
     own_instrs: tuple[int, ...] = ()
 
@@ -131,7 +147,8 @@ class NodeTable:
     nodes: dict[str, NodeInfo]
 
     def resolve(self, tap: str) -> str:
-        """Path of a tap request: a full path, or a node name used by exactly one call.
+        """Path of a tap request: a full path, a node name used by exactly one call, or the name of a face in labels
+        (see face_name: "part/plate/top" below a fillet, a round face "rounded[plate/top,plate/right]").
 
         Args:
             tap: Path or name.
@@ -145,6 +162,7 @@ class NodeTable:
         if tap in self.nodes:
             return tap
         paths = [p for p, n in self.nodes.items() if n.name == tap]
+        paths = paths or [p for p in self.nodes if face_name(self, p) == tap]
         if len(paths) != 1:
             found = (
                 "no node with this path or name"
@@ -156,7 +174,11 @@ class NodeTable:
 
     def leaves(self) -> list[str]:
         """Paths of the named nodes that call no other named node (faces)."""
-        return [p for p, n in self.nodes.items() if not n.children]
+        return [
+            p
+            for p, n in self.nodes.items()
+            if not n.children and n.kind not in MARGIN_KINDS
+        ]
 
 
 class Recorder:
@@ -168,14 +190,21 @@ class Recorder:
         objects: Path -> the Shape that was called.
         inputs: Path -> the points the call received, [B, N, 3] (B = 1 if shared).
         only: Paths to evaluate, or None (all). See record.
+        margins: False: the MARGIN_ROLES nodes are not evaluated. See record.
 
     Node kinds come from the YAML of the program the node was written in: a node of an imported file
     (`import:`, see CADProgram) takes its kind from that file. An imported shape is called as
     "ns.name" (ns: the import's namespace), and every node below it belongs to that file.
     """
 
-    def __init__(self, prog: CADProgram, only: Iterable[str] | None = None) -> None:
+    def __init__(
+        self,
+        prog: CADProgram,
+        only: Iterable[str] | None = None,
+        margins: bool = True,
+    ) -> None:
         self.only = None if only is None else tuple(only)
+        self.margins = margins
         self.scopes: list[Scope] = [
             Scope.of(prog.config, getattr(prog, "_yaml_dir", None))
         ]  # per open call
@@ -226,11 +255,14 @@ class Recorder:
             axis_index=info.axis_index,
             is_min=None if info.is_min is None else info.is_min.reshape(-1),
             radius=info.radius,
+            fillet=info.fillet,
         )
         if parent is not None:
             self.nodes[parent].children.append(path)
-        if self.only is not None and not any(
-            _related(path, target) for target in self.only
+        is_margin = info.fillet is not None and info.fillet.role in MARGIN_ROLES
+        if (is_margin and not self.margins) or (
+            self.only is not None
+            and not any(_related(path, target) for target in self.only)
         ):
             self.objects[path] = shape
             self.inputs[path] = points if points.dim() == 3 else points[None]
@@ -296,7 +328,9 @@ class Scope:
 
 
 @contextmanager
-def record(prog: CADProgram, only: Iterable[str] | None = None) -> Iterator[Recorder]:
+def record(
+    prog: CADProgram, only: Iterable[str] | None = None, margins: bool = True
+) -> Iterator[Recorder]:
     """Record every named Shape call (eager or traced) while the context is open.
 
     Sets torchcad.core.node_call_hook (a context variable: thread- and task-safe). Unnamed
@@ -311,22 +345,26 @@ def record(prog: CADProgram, only: Iterable[str] | None = None) -> Iterator[Reco
     Args:
         prog: Program whose YAML gives the node kinds.
         only: Node paths to evaluate (as the recorder names them), or None: all. Eager only.
+        margins: False: what a fillet computes only for margins (MARGIN_ROLES) is in the table, but not evaluated.
+            No other value reads it. Eager only.
 
     Yields:
         The Recorder.
 
     Raises:
-        RuntimeError: `only` while a compiler trace is active (the zeros would be in the kernel).
+        RuntimeError: `only` or margins=False while a compiler trace is active (the zeros would be in the kernel).
     """
-    if only is not None and _tracing():
+    if (only is not None or not margins) and _tracing():
         raise RuntimeError(
-            "taps.record(only=...) is eager only: a compiler trace is active."
+            "taps.record(only=..., margins=False) is eager only: a compiler trace is active."
         )
-    rec = Recorder(prog, only)
+    rec = Recorder(prog, only, margins)
     token = node_call_hook.set(rec.call)
+    recording = recording_taps.set(True)
     try:
         yield rec
     finally:
+        recording_taps.reset(recording)
         node_call_hook.reset(token)
 
 
@@ -530,12 +568,23 @@ def face_kind(table: NodeTable, face: str) -> str | None:
 
     Raises:
         ValueError: An op on the face's path that is not on the whitelist for its kind.
+        NotImplementedError: A fillet or one of its round faces: it has no kind that a constraint can use.
     """
     path = table.resolve(face)
     node = table.nodes[path]
     kind = node.face
     if kind is None:
         return None
+    if node.kind in FILLET_KINDS:
+        raise NotImplementedError(
+            f"face {path!r} is a fillet, all its round edges: constraints on a fillet face are not supported. Use one of "
+            "the faces next to it."
+        )
+    if node.fillet is not None:
+        raise NotImplementedError(
+            f"face {face_name(table, path)!r} is a round edge of fillet {node.parent!r}: constraints on a fillet face "
+            "are not supported. Use one of the faces next to it."
+        )
     normal = NORMAL_AXIS.get(node.name)
     turned = False  # a rotate between a 2D edge and its lift
     while node.parent is not None:
@@ -553,6 +602,7 @@ def face_kind(table: NodeTable, face: str) -> str | None:
             | SELECT_KINDS
             | BLEND_KINDS
             | LOFT_KINDS
+            | FILLET_KINDS
             | SAME_FIELD
         ):
             pass
@@ -616,7 +666,7 @@ def face_axis(prog, face: str) -> tuple[Tensor, Tensor]:
 
 
 def path_nodes(table: NodeTable, face: str) -> Iterator[tuple[NodeInfo, str]]:
-    """(min/max node, its child towards the face), from the face up to the body.
+    """(min/max or fillet node, its child towards the face), from the face up to the body.
 
     Nodes with one named child (transforms) are skipped: the branch value passes through.
 
@@ -641,7 +691,12 @@ def path_nodes(table: NodeTable, face: str) -> Iterator[tuple[NodeInfo, str]]:
                 )
             if (
                 node.kind
-                not in MIN_KINDS | MAX_KINDS | SELECT_KINDS | BLEND_KINDS | LOFT_KINDS
+                not in MIN_KINDS
+                | MAX_KINDS
+                | SELECT_KINDS
+                | BLEND_KINDS
+                | LOFT_KINDS
+                | FILLET_KINDS
             ):
                 raise NotImplementedError(
                     f"margin of face {face!r} through {node.kind!r} node {node.path!r}: "
@@ -651,8 +706,100 @@ def path_nodes(table: NodeTable, face: str) -> Iterator[tuple[NodeInfo, str]]:
         child = node.path
 
 
+def face_name(table: NodeTable, path: str) -> str:
+    """The name of a face in labels: its path without the fillet nodes above it. A fillet leaves the faces of its shape
+    where they are, so they keep their names: "part/plate/top" stays "part/plate/top" below a fillet "rounded", not
+    "rounded/part/plate/top". A round edge is its fillet node and the faces it touches, with their paths below the
+    filleted shape: "rounded[plate/top,plate/right]". If two faces would get the same name, both keep their paths."""
+    name = _shown_name(table, path)
+    same = [p for p in table.nodes if p != path and _shown_name(table, p) == name]
+    return path if same else name
+
+
+def _shown_name(table: NodeTable, path: str) -> str:
+    """face_name before the check that it is the only one."""
+    node = table.nodes[path]
+    if node.fillet is not None and node.fillet.role == "face":
+        assert node.parent is not None, "a fillet calls its faces"
+        faces = (f.partition("/")[2] for f in node.fillet.faces)
+        return f"{_without_fillets(table, node.parent)}[{','.join(faces)}]"
+    return _without_fillets(table, path)
+
+
+def _without_fillets(table: NodeTable, path: str) -> str:
+    """A path without the fillet nodes above its last node."""
+    parts = path.split("/")
+    kept = [
+        part
+        for i, part in enumerate(parts[:-1])
+        if table.nodes["/".join(parts[: i + 1])].kind not in FILLET_KINDS
+    ]
+    return "/".join([*kept, parts[-1]])
+
+
+def round_faces(table: NodeTable, fillet: str) -> list[str]:
+    """Paths of the round edges and corners of a fillet node."""
+    return [
+        path
+        for path in table.nodes[fillet].children
+        if (info := table.nodes[path].fillet) is not None and info.role == "face"
+    ]
+
+
+@dataclass(frozen=True)
+class FilletMargins:
+    """The taps in the margin of one face that a fillet node on its path holds.
+
+    A round face: max(margin, -side of every side). A face of the sharp shape, with `rows` the margins at the nodes
+    from its unit up to the fillet: min(max(*rows, lost), margin). The min lets a face grow where a round edge ends
+    on it. The rows know coincident siblings, `margin` does not.
+
+    Attributes:
+        margin: Path of the tap that is < 0 where the face is the surface.
+        sides: Round face only: path of the tap -> the face past the seam where it is zero.
+        lost: Sharp face only: path of the part of the margin that comes from round edges.
+        unit: Sharp face only: the face, or the node above it that the fillet cannot look into (e.g. a shell). The
+            rows inside it are not in the min.
+    """
+
+    margin: str
+    sides: dict[str, str] = field(default_factory=dict)
+    lost: str | None = None
+    unit: str | None = None
+
+
+def fillet_margins(table: NodeTable, node: NodeInfo, face: str) -> FilletMargins:
+    """The margin taps of a face at a fillet node on its path.
+
+    Args:
+        table: Node table.
+        node: The fillet node.
+        face: Path of the face, below the node.
+    """
+    taps = [(p, info) for p in node.children if (info := table.nodes[p].fillet)]
+    own = table.nodes[face].fillet
+    if own is not None and table.nodes[face].parent == node.path:
+        mine = {info.role: p for p, info in taps if info.faces == own.faces}
+        # a face of the shape by its path, a round edge by the faces it touches
+        edges = {info.faces: p for p, info in taps if info.role == "face"}
+        sides = {
+            p: edges.get(info.beyond, f"{node.path}/{info.beyond[0]}")
+            for p, info in taps
+            if info.faces == own.faces and info.role == "side"
+        }
+        return FilletMargins(mine["margin"], sides)
+    lost = {info.faces[0]: p for p, info in taps if info.role == "lost"}
+    margins = {info.faces: p for p, info in taps if info.role == "margin"}
+    for name, path in lost.items():
+        unit = f"{node.path}/{name}"
+        if _below(face, unit):
+            return FilletMargins(margins[(name,)], lost=path, unit=unit)
+    raise KeyError(f"face {face!r} is not below fillet node {node.path!r}")
+
+
 def margin_taps(table: NodeTable, face: str) -> list[str]:
-    """The taps needed for the margins of one face: every child of every min/max node on its path.
+    """The taps needed for the margins of one face: every child of every min/max node on its path, and the margin
+    taps of every fillet node.
 
     Args:
         table: Node table.
@@ -663,11 +810,20 @@ def margin_taps(table: NodeTable, face: str) -> list[str]:
     """
     out: list[str] = []
     own = table.nodes[table.resolve(face)]
+    if own.kind in FILLET_KINDS:
+        read = [t for f in round_faces(table, own.path) for t in margin_taps(table, f)]
+        return list(dict.fromkeys(read))
     # a blend strip: its own condition reads its two children
     if own.kind in BLEND_KINDS:
         out += own.children
     for node, _ in path_nodes(table, face):
-        out += [c for c in node.children if c not in out]
+        if node.kind in FILLET_KINDS:
+            found = fillet_margins(table, node, own.path)
+            read = [found.margin, *found.sides]
+            read += [found.lost] if found.lost is not None else []
+        else:
+            read = node.children
+        out += [c for c in read if c not in out]
     return out
 
 
@@ -710,7 +866,8 @@ def node_margins(
     Union: mine - min(siblings). Intersection, difference: max(siblings) - mine, where a
     subtracted child's branch value is its negated tap. Blend: mine - other + radius (a child is
     the surface only where the other is at least radius above it). A blend strip (the face is the
-    blend node itself) first: |a - b| - radius, its two children.
+    blend node itself) first: |a - b| - radius, its two children. Fillet: see FilletMargins. If the face is the
+    fillet node itself: one margin, the smallest of its round faces (it owns where any of them does).
 
     Coincident siblings (with points): at a union, intersection, difference or select node, a
     sibling that ties with the face's branch (|difference| < TIE) and has the same normal
@@ -731,11 +888,32 @@ def node_margins(
     out = []
     normals = None if points is None else _TapNormals(points, values)
     own = table.nodes[table.resolve(face)]
+    if own.kind in FILLET_KINDS:
+        parts = [margin(table, values, f, points) for f in round_faces(table, own.path)]
+        return [torch.stack(parts).amin(dim=0)]
     if own.kind in BLEND_KINDS:
         assert own.radius is not None, "a blend node records its radius"
         first, second = (values[c] for c in own.children)
         out.append((first - second).abs() - own.radius[:, None])
+    # nodes of the margins in out
+    at = [own.path] * len(out)
     for node, child in path_nodes(table, face):
+        if node.kind in FILLET_KINDS:
+            found = fillet_margins(table, node, own.path)
+            if found.lost is None or found.unit is None:
+                out += [-values[side] for side in found.sides]
+                out.append(values[found.margin])
+            else:
+                out.append(values[found.lost])
+                at.append(node.path)
+                out = [
+                    v
+                    if _below(p, found.unit)
+                    else torch.minimum(v, values[found.margin])
+                    for v, p in zip(out, at)
+                ]
+            at += [node.path] * (len(out) - len(at))
+            continue
         # a profile face: its margin covers every pair (face, *)
         if node.kind in LOFT_KINDS:
             continue
@@ -776,6 +954,7 @@ def node_margins(
             out.append(as_min + node.radius[:, None])
         else:
             out.append(as_min if node.kind in MIN_KINDS else as_max)
+        at.append(node.path)
     return out
 
 

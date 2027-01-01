@@ -27,6 +27,7 @@ from torchcad.loader import LoadContext, deserialize_int, loadable_shape
 
 from ..core import Shape, TapInfo
 from ..utils import get_batch_size, tensorify_control_points, validate_tensor
+from ..utils.norm import vector_length
 from .faces import axis_plane
 
 if TYPE_CHECKING:
@@ -226,7 +227,7 @@ def circle(
         r_exp = radius_t.unsqueeze(1)  # [B, 1, 1]
 
         # Output is ALWAYS [B, N], no squeezing
-        dist = torch.norm(p_2d - c_exp, dim=-1) - r_exp.squeeze(-1)
+        dist = vector_length(p_2d - c_exp) - r_exp.squeeze(-1)
         return dist  # [B, N]
 
     ax1, ax2, normal_axis = PLANE_AXES[plane]
@@ -324,7 +325,7 @@ def _rectangle_impl(
             # Euclidean outside, max of the axis distances inside. A where, not interior + exterior: on the
             # surface (m = 0) clamp and norm have slope 0, so the sum had a zero gradient there.
             m = q.max(dim=-1).values  # [B, N]
-            return torch.where(m > 0, torch.norm(torch.clamp(q, min=0), dim=-1), m)
+            return torch.where(m > 0, vector_length(torch.clamp(q, min=0)), m)
         # Chebyshev: max of axis distances
         return q.max(dim=-1).values  # [B, N]
 
@@ -458,7 +459,7 @@ def sphere(
         r_exp = radius_t.unsqueeze(1)  # [B, 1, 1]
 
         # Output is ALWAYS [B, N], no squeezing
-        dist = torch.norm(p - c_exp, dim=-1) - r_exp.squeeze(-1)
+        dist = vector_length(p - c_exp) - r_exp.squeeze(-1)
         return dist  # [B, N]
 
     return Shape(sdf_fn, batch_size=batch_size, device=radius_t.device)
@@ -535,7 +536,7 @@ def _box_impl(
             # Euclidean outside, max of the axis distances inside. A where, not interior + exterior: on the
             # surface (m = 0) clamp and norm have slope 0, so the sum had a zero gradient there.
             m = q.max(dim=-1).values  # [B, N]
-            return torch.where(m > 0, torch.norm(torch.clamp(q, min=0), dim=-1), m)
+            return torch.where(m > 0, vector_length(torch.clamp(q, min=0)), m)
         # Chebyshev: max of axis distances
         return q.max(dim=-1).values  # [B, N]
 
@@ -1100,7 +1101,7 @@ def cable_path(
         ba_dot = (ba * ba).sum(dim=-1).clamp(min=1e-12)  # [B, 1, S]
         h = ((pa * ba).sum(dim=-1) / ba_dot).clamp(0.0, 1.0)  # [B, N, S]
         closest = a + h.unsqueeze(-1) * ba  # [B, N, S, 3]
-        seg_dist = (p_exp - closest).norm(dim=-1) - radius_bcast  # [B, N, S]
+        seg_dist = vector_length(p_exp - closest) - radius_bcast  # [B, N, S]
 
         # Batched min-over-segments (capsule-union), like the SDF-union idiom.
         return seg_dist.min(dim=2).values  # [B, N]

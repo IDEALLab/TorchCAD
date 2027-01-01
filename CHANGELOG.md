@@ -4,6 +4,8 @@
 
 ### Added
 
+- The operation `fillet` rounds single edges with a rolling ball. An edge is named by the two faces it lies between.
+  Proposed and prototyped by yashpincha in #8. `groups` gives the edges of one part different radii.
 - `CADProgram.compute_volume` and `CADProgram.compute_surface_area` take the mesh as an optional argument. Without a
   mesh, they call `prog.mesh()` with its default settings and print a warning.
 - `CADProgram.mass_properties` takes the result of `prog.mesh()` as an optional first argument, `mesh_result`. It then

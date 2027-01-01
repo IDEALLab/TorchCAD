@@ -63,8 +63,8 @@ A shape takes only one of the three keys.
 **Frame.** The values are declared in the shape's own frame. `translate`, `rotate`, `scale` and `mirror` move them with
 the geometry. Declare a bought part once, and place it with its transform.
 
-**`shell` and `inverse`** change the solid, so they do not pass on the mass of their child. Declare the density on the
-shell itself.
+**`shell`, `fillet` and `inverse`** change the solid. A `density` on the shape below them would give the mass of the old
+solid, so it raises an error. Put the `density` on the shell, fillet or inverse node.
 
 ## `prog.mass_properties()`
 

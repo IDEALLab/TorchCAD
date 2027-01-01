@@ -14,7 +14,7 @@ from slice_tree import diff_report, eager_field, make_inputs
 from torch import Tensor
 
 from torchcad.compiler import interp
-from torchcad.compiler.ad import reverse
+from torchcad.compiler.ad import forward, point_seeds, reverse
 from torchcad.compiler.backends.cuda import runtime as runtime_cuda
 from torchcad.compiler.frontend import lower as frontend
 from torchcad.program import CADProgram
@@ -278,3 +278,51 @@ def test_setitem_of_a_number_lowers() -> None:
     points = torch.randn(16, 3, generator=torch.Generator().manual_seed(0))
     out = interp.run(tape, points, torch.zeros(1, 0))["field"]
     assert torch.equal(out[0], field(points))
+
+
+def matrix_field(p: Tensor) -> Tensor:
+    """An affine map built with transpose, diag_embed and diagonal (as point maps are), written through a transposed view."""
+    rows = torch.stack([p.cos().sum(-1), p[:, 0], p[:, 1] * p[:, 2]], dim=-1)  # [N, 3]
+    square = torch.diag_embed(1 / (rows.abs() + 1)) @ (
+        rows[:, None] * p[:, :, None]
+    ).transpose(-1, -2)  # [N, 3, 3]
+    square = square.clone()
+    square.transpose(-1, -2)[:, 0, 1] = p[:, 2]  # writes square[:, 1, 0]
+    diagonal = square.diagonal(dim1=-2, dim2=-1)  # [N, 3]
+    upper = square.diagonal(offset=1, dim1=-2, dim2=-1)  # [N, 2]
+    return (diagonal * rows).sum(-1) + upper[:, 0] * upper[:, 1] + square[:, 1, 0]
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_matrix_view_rules(dtype: torch.dtype) -> None:
+    """transpose, diag_embed, diagonal: value, gradient and tangents to the points vs eager torch."""
+    tape = frontend.lower({"field": matrix_field}, "cpu", dtype)
+    g = torch.Generator().manual_seed(0)
+    points = torch.randn(1000, 3, generator=g, dtype=dtype).requires_grad_(True)
+    value = matrix_field(points)
+    (grad,) = torch.autograd.grad(value.sum(), points)
+    params = torch.zeros(1, 0, dtype=dtype)
+    close = partial(
+        torch.testing.assert_close, rtol=0, atol=100 * torch.finfo(dtype).eps
+    )
+    backward = interp.run(reverse(tape, "field"), points.detach(), params)
+    close(backward["field"][0], value.detach())
+    tangents = interp.run(forward(tape, point_seeds()), points.detach(), params)
+    for a in range(3):
+        close(backward[f"grad_point{a}"][0], grad[:, a])
+        close(tangents[f"tangent{a}_field"][0], grad[:, a])
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        (lambda p: torch.diag_embed(p[:, 0])[0], "point dim"),
+        (lambda p: torch.diag_embed(p, offset=1)[:, 0, 1], "offset=1"),
+        (lambda p: p.diagonal(), "point dim"),
+    ],
+)
+def test_matrix_view_rules_refuse(
+    field: Callable[[Tensor], Tensor], message: str
+) -> None:
+    with pytest.raises(NotImplementedError, match=message):
+        frontend.lower({"field": field}, "cpu", torch.float32)

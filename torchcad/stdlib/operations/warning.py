@@ -27,5 +27,5 @@ def _warn_neural_csg(operation_name: str, shapes: list) -> None:
             f"which can cause artifacts in boolean operations. "
             f"For best results, ensure the model was trained with Eikonal loss (|grad(f)|=1).",
             UserWarning,
-            stacklevel=3,
+            stacklevel=4,  # past the op and the @loadable_shape wrapper
         )

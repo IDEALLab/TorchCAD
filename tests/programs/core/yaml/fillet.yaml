@@ -1,0 +1,41 @@
+name: fillet_example
+# A boss on a plate. The foot of the boss is an inside edge (it gains material). The three edges at one corner of the
+# plate are outside edges (they lose material), and a ball rounds the corner where they meet.
+bounds:
+  x: [-1.0, 1.0]
+  y: [-1.0, 1.0]
+  z: [-1.0, 1.0]
+  resolution: 128
+  batch_size: 1
+params:
+  radius: 0.1
+  boss_radius: 0.3
+shapes:
+  plate:
+    type: box
+    size: [1.6, 1.4, 0.4]
+    center: [0, 0, -0.2]
+  boss_circle:
+    type: circle
+    radius: $boss_radius
+    center: [0, 0]
+    plane: xy
+  boss:
+    type: extrude
+    shape: boss_circle
+    axis: z
+    min: -0.1
+    max: 0.6
+  sharp:
+    type: union
+    shapes: [plate, boss]
+  rounded:
+    type: fillet
+    shape: sharp
+    edges:
+      - [plate/top, boss_circle]
+      - [plate/top, plate/right]
+      - [plate/top, plate/back]
+      - [plate/right, plate/back]
+    radius: $radius
+output: rounded

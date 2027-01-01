@@ -932,13 +932,12 @@ class CADProgram:
         shape_def = deep_copy_config(shapes_config[shape_name])
         # Protect runtime-expression keys from param substitution — they
         # contain variables (eta) that _eval_param_expr can't handle. A shape's
-        # loader declares them (e.g. cst_wing providers).
+        # loader declares them (e.g. cst_wing providers), also inside a list
+        # of dicts (fillet groups).
         _type = shape_def.get("type")
         _loader_peek = SHAPE_LOADERS.get(_type) if _type is not None else None
         _raw_keys = _loader_peek.raw_expr_args if _loader_peek is not None else ()
-        _raw = {k: shape_def.pop(k) for k in _raw_keys if k in shape_def}
-        shape_def = substitute_params(shape_def, self.params)
-        shape_def.update(_raw)
+        shape_def = substitute_params(shape_def, self.params, keep=_raw_keys)
 
         # 'density' / 'material' / 'mass_properties' are mass-properties
         # metadata resolved separately (see shape_densities /

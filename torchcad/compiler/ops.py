@@ -27,6 +27,7 @@ import torch
 from torch import Tensor
 
 from torchcad.compiler import contract, softmax
+from torchcad.utils.norm import vector_length
 
 # An instruction immediate. Its type depends on the op: an int axis, slot or index, a float
 # constant or bound, a Loop or Iterate macro, or a tuple such as (Loop, column).
@@ -82,8 +83,8 @@ class Op:
 
 
 def _norm(*xs: Tensor) -> Tensor:
-    """Same call as eager TorchCAD: torch.norm over the last dim of [..., k]."""
-    return torch.norm(torch.stack(torch.broadcast_tensors(*xs), dim=-1), dim=-1)
+    """Same call as eager TorchCAD: the length over the last dim of [..., k]."""
+    return vector_length(torch.stack(torch.broadcast_tensors(*xs), dim=-1))
 
 
 def _logsumexp(*xs: Tensor) -> Tensor:
@@ -323,14 +324,17 @@ def _table_at(row: Tensor, imm: tuple) -> Tensor:
 
 
 def _vjp_norm(emit, args, imm, out, g):
-    # torch: grad * (self / norm).masked_fill_(norm == 0, 0). The mask comes before the
-    # product, so the double backward gives 0 (not 0 * NaN) at norm == 0.
+    # torch: grad * (self / norm).masked_fill_(norm == 0, 0). The division is by 1 where norm == 0: then the
+    # double backward gives 0 there, not 0 * NaN (as utils.norm.vector_length in eager).
     # Elements emitted in the reverse of torch's last-dim sum order ((0 + 2) + 1): 1, 2, 0.
     at_zero = emit("eq", out, _zero(emit))
+    divisor = emit("select", at_zero, emit("const", imm=1.0), out)
     order = [1, 2, 0] if len(args) == 3 else [1, 0]
     grads = {
         i: emit(
-            "mul", g, emit("select", at_zero, _zero(emit), emit("div", args[i], out))
+            "mul",
+            g,
+            emit("select", at_zero, _zero(emit), emit("div", args[i], divisor)),
         )
         for i in order
     }
@@ -466,13 +470,14 @@ def _sum_outer(emit: Emit, xs: list[int]) -> int:
 
 
 def _jvp_norm(emit, args, imm, out, t):
-    # torch norm_jvp (p = 2): sum(self_p * self_t) / norm, 0 where norm == 0.
+    # torch norm_jvp (p = 2): sum(self_p * self_t) / norm, 0 where norm == 0. The division is by 1 there: then the
+    # backward of the tangent is 0, not 0 * NaN (as utils.norm.vector_length in eager).
     dot = _sum_last(
         emit, [emit("mul", x, _tangent(emit, tx)) for x, tx in zip(args, t)]
     )
-    return emit(
-        "select", emit("eq", out, _zero(emit)), _zero(emit), emit("div", dot, out)
-    )
+    at_zero = emit("eq", out, _zero(emit))
+    divisor = emit("select", at_zero, emit("const", imm=1.0), out)
+    return emit("select", at_zero, _zero(emit), emit("div", dot, divisor))
 
 
 def _jvp_logsumexp(emit, args, imm, out, t):

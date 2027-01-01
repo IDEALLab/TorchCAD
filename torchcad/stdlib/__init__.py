@@ -9,6 +9,7 @@ Contains:
 - Workplane: Workplane
 - Boolean operations: union, intersection, difference
 - Smooth boolean operations: blend_union, smooth_intersection, smooth_difference, inverse
+- Edge operations: fillet
 - Transform operations: extrude, translate, rotate, mirror, scale, revolve, loft
 """
 
@@ -29,6 +30,7 @@ from .operations import (
     cable,
     difference,
     extrude,
+    fillet,
     intersection,
     inverse,
     loft,
@@ -94,6 +96,7 @@ __all__ = [
     "inverse",
     # Transform operations
     "extrude",
+    "fillet",
     "translate",
     "rotate",
     "mirror",

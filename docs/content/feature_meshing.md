@@ -55,7 +55,7 @@ with several outputs returns a dict from body name to result, and each result ho
 | `tri` | `[T, 3]` triangles, sorted by face (the same tensor as `mesh.faces[b]`) |
 | `tri_face` | `[T]` the face of each triangle, -1 if unknown |
 | `face_offsets` | the triangles of face f are `tri[face_offsets[f]:face_offsets[f + 1]]` |
-| `face_parent` | for a face of a blend: the index of the blend, else -1 |
+| `face_parent` | for a face of a blend or a fillet: the index of the blend or fillet, else -1 |
 | `curve_faces` | `[K, 2]` the two faces that meet at each edge curve, -1 if unknown |
 | `seg` | `[S, 2]` edge segments, sorted by curve and in order along each curve |
 | `curve_offsets` | the segments of curve k are `seg[curve_offsets[k]:curve_offsets[k + 1]]` |
@@ -75,6 +75,11 @@ operation are listed under [Face references](constraints.md#face-references): `t
 - A face stays in `face_names` when a boolean operation removes it. It then has no triangles.
 - The blend of a `blend_union` is split by the faces it connects. Its faces are named `blend|face_a|face_b`. The side of
   a `loft` between two different profiles is split in the same way.
+- A `fillet` is one face with the name of the fillet, e.g. `rounded`. Every round edge is a part of it with a name of
+  its own, `rounded[face_a,face_b]` (a corner: `rounded[face_a,face_b,face_c]`), however many edges there are. The
+  triangles belong to the parts. `face_parent` leads from a part to the fillet.
+- A `fillet` leaves the other faces where they are, so it does not change their names: below a fillet `rounded`, the
+  top of a box `b` is still `b/top`, not `rounded/b/top`.
 - When a shape is used twice under the same parent, the second use ends in `#2`.
 
 Edges have no name of their own. The pair of faces that meet there identifies them.

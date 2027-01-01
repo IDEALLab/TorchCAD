@@ -44,7 +44,7 @@ def test_guard_marks_every_backend_kernel() -> None:
     """Each kernel of the guarded ops carries the __dynamo_disable mark (torch internals still as expected)."""
     from torchcad.compiler import torch_ops
     from torchcad.compiler.templates import ops as tpl_ops
-    from torchcad.utils import checks, iteration
+    from torchcad.utils import checks, iteration, point_gradient
     from torchcad.utils.custom_ops import _DISABLED_ATTR
 
     for op in (
@@ -56,6 +56,8 @@ def test_guard_marks_every_backend_kernel() -> None:
         checks._warn_op,
         iteration._iterate_begin,
         iteration._iterate_end,
+        point_gradient.grad_begin,
+        point_gradient.grad_end,
     ):
         fns = getattr(op, "_backend_fns", None)
         assert fns, f"{op}: torch no longer keeps _backend_fns"

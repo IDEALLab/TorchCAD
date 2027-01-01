@@ -26,7 +26,8 @@ class Labels:
         tri_face: Face per triangle (T,), sorted.
         face_offsets: CSR into tri (F+1,). face_offsets[0] is the number of unlabeled triangles.
         face_names: Name per face (F,).
-        face_parent: Per face (F,): the blend face of a blend sub-face, else -1.
+        face_parent: Per face (F,): the blend of a blend sub-face, the fillet of a round edge or corner, else -1. The
+            parent has no triangles of its own.
         seg: Segments (S, 2), sorted by curve and head to tail along each curve.
         seg_curve: Curve per segment (S,), sorted.
         curve_offsets: CSR into seg (K+1,).
@@ -109,7 +110,7 @@ def build_labels(
     Args:
         mesh: The mesh.
         face_names: Name per face; their number F sets the face CSR.
-        face_parent: Per face (F,): the blend face of a blend sub-face, else -1. None: all -1.
+        face_parent: Per face (F,): the face it is a part of (Labels.face_parent), else -1. None: all -1.
 
     Returns:
         The labels.

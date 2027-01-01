@@ -155,6 +155,9 @@ equal the eager meshes up to the field's rounding differences (tests: `tests/com
 - `bezier_surface` in float32: eager's own bmm order depends on the number of points (cuBLAS picks
   another kernel), and the surface solve amplifies it where it has not converged. Parity, not bits.
 - Gradients to params are sums over points in another order than eager autograd: parity, not bits.
+- `fillet` needs face normals. Eager they come from autograd, compiled from forward mode on the tape
+  (`torchcad/utils/point_gradient.py`, `frontend/gradient_region.py`): equal up to rounding, not in the last bits. A
+  face with a `fixed_iterations` loop has no tangent rule and uses central differences in both.
 - Param checks raise at the next call (see above).
 - The trace runs the program on `N_TRACE` = 4099 points. A program whose Python code branches on the
   number of query points (`points.shape[0]`) is compiled with the branch of 4099 points for every N:

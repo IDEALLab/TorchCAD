@@ -131,7 +131,7 @@ class FeatureLabels:
     Attributes:
         tri_face: Face per triangle (T,).
         face_names: Tap path per face; a blend sub-face is "blend|fa|fb".
-        face_kinds: Kind per face (flat, axial, freeform, a primitive type, blend sub-face, ...).
+        face_kinds: Kind per face (flat, axial, freeform, a primitive type, blend sub-face, fillet, ...).
         face_parent: Per face the blend face of a blend sub-face, else -1 (F,).
         seg: Curve segments (S, 2), ordered along each curve.
         seg_curve: Curve per segment (S,).
@@ -363,7 +363,8 @@ def point_cloud_program(
 
 
 def face_kinds(prog64, body: str | None, names: list[str], device) -> list[str]:
-    """The kind of each face: its face field (flat, axial, freeform, ...), else its primitive type, "blend sub-face".
+    """The kind of each face: its face field (flat, axial, freeform, ...), else its primitive type. A name with "|"
+    is a "fillet" (a round edge or corner) or a "blend sub-face".
 
     Args:
         prog64: The program, float64 params.
@@ -377,14 +378,19 @@ def face_kinds(prog64, body: str | None, names: list[str], device) -> list[str]:
     import torch
 
     from torchcad.compiler import taps
+    from torchcad.sharp.faces import faces_in
 
     with taps.record(prog64) as recorder:
         prog64.get_shape(body)(torch.zeros(1, 3, dtype=torch.float64, device=device))
-    nodes = taps.NodeTable(recorder.nodes).nodes
+    table = taps.NodeTable(recorder.nodes)
+    # labels show a face without the fillets on its path (taps.face_name)
+    nodes = {taps.face_name(table, p): table.nodes[p] for p in faces_in(table, None)}
     kinds = []
     for name in names:
         node = nodes.get(name)
-        if "|" in name:
+        if node is not None and node.face == "fillet":
+            kinds.append("fillet")
+        elif "|" in name:
             kinds.append("blend sub-face")
         elif node is None:
             kinds.append("face")

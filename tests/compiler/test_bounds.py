@@ -11,6 +11,7 @@ from torchcad.compiler import dispatch, interp
 from torchcad.compiler.bounds.enclosure import ROUNDING, enclosure
 from torchcad.compiler.ir import Tape, TapeBuilder
 from torchcad.compiler.macros.loop import Loop
+from torchcad.compiler.program import compile_program
 from torchcad.program import CADProgram
 
 ROOT = Path(__file__).parents[2]
@@ -142,6 +143,74 @@ def test_op_rule_encloses(op: str, radius: float) -> None:
         radius,
         torch.zeros(1, 0, dtype=torch.float64),
     )
+
+
+@pytest.mark.parametrize("radius", [0.02, 0.3])
+def test_clamp_bounds_a_value_without_a_bound(radius: float) -> None:
+    """clamp(1 / x, y - 1, y + 1): finite and sound also on boxes that contain the pole."""
+    tape = one_op_tape(
+        lambda b, x, y, z: b.emit(
+            "clamp_tensor",
+            b.emit("reciprocal", x),
+            b.emit("sub", y, c(b, 1.0)),
+            b.emit("add", y, c(b, 1.0)),
+        )
+    )
+    centres, samples = boxes(400, radius, seed=3)
+    params = torch.zeros(1, 0, dtype=torch.float64)
+    check(tape, centres, samples, radius, params)
+    r = torch.full((1, 400), radius, dtype=torch.float64)
+    L = interp.run(enclosure(tape)[0], centres, params, local=[r])["L"]
+    assert (L * radius <= 1 + radius + 1e-12).all()
+
+
+CUBE = {"cube": {"type": "box", "size": [1.2, 1.0, 0.8], "center": [0, 0, 0]}}
+BOSS = {
+    "plate": {"type": "box", "size": [1.4, 1.2, 0.4], "center": [0, 0, -0.2]},
+    "disk": {"type": "circle", "radius": 0.3, "center": [0, 0], "plane": "xy"},
+    "boss": {"type": "extrude", "shape": "disk", "axis": "z", "min": -0.4, "max": 0.6},
+    "bracket": {"type": "union", "shapes": ["plate", "boss"]},
+}
+FILLETS = {  # shapes, the sharp one, edges, smallest part of the boxes that must be pruned
+    "one edge": (CUBE, "cube", [["top", "right"]], 0.93),
+    "two kinds of edges": (
+        BOSS,
+        "bracket",
+        [["plate/top", "disk"], ["boss/end", "disk"]],
+        0.8,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", FILLETS)
+def test_fillet_can_be_pruned(name: str) -> None:
+    """The enclosure of a filleted body is sound, and away from the edge as good as that of the sharp body."""
+    shapes, sharp, edges, smallest = FILLETS[name]
+    part = {"type": "fillet", "shape": sharp, "edges": edges, "radius": "$r"}
+    axis = [-1, 1]
+    config = {
+        "params": {"r": 0.12},
+        "bounds": {"x": axis, "y": axis, "z": axis, "resolution": 32, "batch_size": 1},
+        "shapes": {**shapes, "part": part},
+        "output": "part",
+    }
+    prog = CADProgram(config, {"r": torch.tensor([[0.12]], dtype=torch.float64)})
+    compiled = compile_program(prog, "cpu", torch.float64)
+    ((_, out),) = compiled.lowered.tape.outputs
+    b = TapeBuilder.from_tape(compiled.lowered.tape)
+    b.output("f", out)
+    tape, params = b.build(), compiled.param_buffer()
+
+    n, radius = 3000, math.sqrt(3) / 64
+    centres, samples = boxes(n, radius, seed=5)
+    r = torch.full((1, n), radius, dtype=torch.float64)
+    bound = interp.run(enclosure(tape)[0], centres, params, local=[r])
+    v, L = bound["v"][0], bound["L"][0]
+    f = interp.run(tape, samples.reshape(-1, 3), params)["f"][0].reshape(n, -1)
+    gap = (f - v[:, None]).abs().amax(1)
+    bounded = torch.isfinite(L)  # else the box is kept
+    assert (gap <= L * radius * (1 + ROUNDING) + 1e-12)[bounded].all()
+    assert (v.abs() > L * radius).double().mean() > smallest
 
 
 def test_distance_to_a_point_is_1_lipschitz() -> None:
